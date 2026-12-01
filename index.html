@@ -140,19 +140,14 @@
 
     rel="stylesheet">
 
-  <!-- Razorpay Payment SDK -->
-
-  <script defer src="https://checkout.razorpay.com/v1/checkout.js"></script>
-
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+  <!-- Payment SDKs are portal-only; the landing page has no checkout, so
+       Razorpay/qrcodejs are no longer loaded here. -->
 
   <script defer src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
   <link rel="stylesheet" href="assets/css/style.css?v=20260818a">
 
@@ -2139,7 +2134,7 @@
 
                   <button class="check-level-btn" id="checkLevelBtn"
 
-                    onclick="CK.showPage('arena-page'); setTimeout(() => CK.arena.init(), 100);">
+                    onclick="CK.openArena()">
 
                     <span class="clb-icon">
 
@@ -2509,7 +2504,7 @@
 
           <figure class="tvid-card">
 
-            <video class="tvid-player" controls preload="metadata" playsinline
+            <video class="tvid-player" controls preload="none" playsinline
 
                    src="/assets/videos/testimonial-1.mp4">
 
@@ -2523,7 +2518,7 @@
 
           <figure class="tvid-card">
 
-            <video class="tvid-player" controls preload="metadata" playsinline
+            <video class="tvid-player" controls preload="none" playsinline
 
                    src="/assets/videos/testimonial-2.mp4">
 
@@ -2537,7 +2532,7 @@
 
           <figure class="tvid-card">
 
-            <video class="tvid-player" controls preload="metadata" playsinline
+            <video class="tvid-player" controls preload="none" playsinline
 
                    src="/assets/videos/ranjith-testimonial.mp4">
 
@@ -2573,7 +2568,7 @@
 
           <figure class="tvid-card">
 
-            <video class="tvid-player" controls preload="metadata" playsinline
+            <video class="tvid-player" controls preload="none" playsinline
 
                    src="/assets/videos/playful-video.mp4">
 
@@ -2587,7 +2582,7 @@
 
           <figure class="tvid-card">
 
-            <video class="tvid-player" controls preload="metadata" playsinline
+            <video class="tvid-player" controls preload="none" playsinline
 
                    src="/assets/videos/tournament-video.mp4">
 
@@ -5858,7 +5853,7 @@
 
                     <a href="https://maps.app.goo.gl/DzQGp2NTkXnEJtBeA" target="_blank" rel="noopener" title="Bhavani (Laxmi Nagar) Head Office Map" style="position:relative; border-radius: 10px; overflow: hidden; border: 1.5px solid rgba(255,255,255,0.15); box-shadow: 0 4px 12px rgba(0,0,0,0.3); display:block;">
 
-                      <img src="assets/img/map-location.jpg" alt="Laxmi Nagar Bhavani Map Location" style="width: 100%; height: 110px; object-fit: cover; display: block; transition: transform 0.3s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'" />
+                      <img loading="lazy" decoding="async" src="assets/img/map-location.jpg" alt="Laxmi Nagar Bhavani Map Location" style="width: 100%; height: 110px; object-fit: cover; display: block; transition: transform 0.3s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'" />
 
                       <span style="position:absolute; bottom:4px; left:4px; right:4px; background:rgba(0,0,0,0.8); color:#f8fafc; font-size:0.7rem; font-weight:700; padding:2px 6px; border-radius:4px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
 
@@ -5874,7 +5869,7 @@
 
                     <a href="https://maps.app.goo.gl/fZB8LgxRP8ftFseX9" target="_blank" rel="noopener" title="Thindal Centre: Bright Spark Academy, Teachers Colony, Thindal, Erode Map" style="position:relative; border-radius: 10px; overflow: hidden; border: 1.5px solid rgba(232,160,32,0.4); box-shadow: 0 4px 12px rgba(0,0,0,0.3); display:block;">
 
-                      <img src="assets/img/pila-school-thindal.jpg" alt="Bright Spark Academy, Teachers Colony, Thindal, Erode Thindal Satellite View" style="width: 100%; height: 110px; object-fit: cover; display: block; transition: transform 0.3s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'" />
+                      <img loading="lazy" decoding="async" src="assets/img/pila-school-thindal.jpg" alt="Bright Spark Academy, Teachers Colony, Thindal, Erode Thindal Satellite View" style="width: 100%; height: 110px; object-fit: cover; display: block; transition: transform 0.3s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'" />
 
                       <span style="position:absolute; bottom:4px; left:4px; right:4px; background:rgba(0,0,0,0.8); color:#fde047; font-size:0.7rem; font-weight:700; padding:2px 6px; border-radius:4px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
 
@@ -6446,7 +6441,7 @@
 
             style="display: flex; align-items: center; gap: 10px; text-decoration: none;">
 
-            <img class="logo-img" src="assets/img/new-logo-full.png" alt="ChessKidoo Logo"
+            <img loading="lazy" decoding="async" class="logo-img" src="assets/img/new-logo-full.png" alt="ChessKidoo Logo"
 
               style="height: 36px; width: auto; object-fit: contain;">
 
@@ -7218,7 +7213,7 @@
 
             <button class="btn-back-home"
 
-              onclick="CK.showPage('arena-page'); setTimeout(() => CK.arena.init(), 100)">&larr; Back to Arena</button>
+              onclick="CK.openArena()">&larr; Back to Arena</button>
 
             <h1 class="more-games-title">
 
@@ -10528,8 +10523,6 @@
 
   <script defer type="module" src="assets/js/reports-system.js?v=20260728k"></script>
 
-  <script defer type="module" src="assets/js/parents.js?v=20260728k"></script>
-
   <script defer type="module" src="assets/js/notifications.js?v=20260728k"></script>
 
   <script defer type="module" src="assets/js/game-tracker.js?v=20260728k"></script>
@@ -10575,49 +10568,12 @@
 
   <script defer src="assets/js/world-map.js?v=20260728k"></script>
 
-  <script defer type="module" src="assets/js/admin.js?v=20260728k"></script>
-
-  <script defer type="module" src="assets/js/student.js?v=20260728k"></script>
-
-  <script defer type="module" src="assets/js/coach.js?v=20260728k"></script>
-
-  <script defer type="module" src="assets/js/pgn-library.js?v=20260728k"></script>
-
-  <script defer src="assets/js/pgn-vault.js?v=20260728k"></script>
-
   <script defer type="module" src="assets/js/chessboard.js?v=20260728k"></script>
 
-  <script>
-
-    document.addEventListener('DOMContentLoaded', () => {
-
-      if (window.CK && CK.pgnLibrary) {
-
-        CK.pgnLibrary.renderCards('studentPgnLibStrip', 'studentLabBoard');
-
-        CK.pgnLibrary.renderCards('coachPgnLibStrip', 'coachLabBoard');
-
-      }
-
-      if (window.CK && CK.pgnVault) {
-
-        CK.pgnVault.render('studentPgnVault', 'studentLabBoard');
-
-      }
-
-    });
-
-  </script>
 
 
 
 
-
-  <script defer type="module" src="assets/js/arena.js?v=20260728k"></script>
-
-  <script defer type="module" src="assets/js/arcade.js?v=20260728k"></script>
-
-  <script defer type="module" src="assets/js/arcade-extra.js?v=20260728k"></script>
 
   <script defer src="assets/js/pwa-install.js?v=20260728k"></script>
 
@@ -11449,7 +11405,7 @@ CK.renderVaultBoard = () => {
 
           <div class="curr-banner">
 
-            <img src="assets/img/programs_banner.png" alt="Programs" />
+            <img loading="lazy" decoding="async" src="assets/img/programs_banner.png" alt="Programs" />
 
             <div class="curr-banner-overlay"></div>
 
@@ -11529,7 +11485,7 @@ CK.renderVaultBoard = () => {
 
           <div class="curr-banner">
 
-            <img src="assets/img/classes_banner.png" alt="Coaching Classes" />
+            <img loading="lazy" decoding="async" src="assets/img/classes_banner.png" alt="Coaching Classes" />
 
             <div class="curr-banner-overlay"></div>
 
@@ -11585,7 +11541,7 @@ CK.renderVaultBoard = () => {
 
           <div class="curr-banner">
 
-            <img src="assets/img/levels_banner.png" alt="Training Levels" />
+            <img loading="lazy" decoding="async" src="assets/img/levels_banner.png" alt="Training Levels" />
 
             <div class="curr-banner-overlay"></div>
 
@@ -11824,8 +11780,6 @@ CK.renderVaultBoard = () => {
     </div>
 
 
-
-<script defer src="assets/js/blogs.js"></script>
 
 </body>
 

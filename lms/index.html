@@ -21,6 +21,49 @@
       }
     }
   </script>
+
+  <script>
+    // On-demand loader for heavy, feature-only libraries (xlsx, QR scanner,
+    // jsPDF, html2canvas, QRious). They used to be parsed on every login,
+    // adding ~1.9 MB before first paint even though most sessions never use
+    // them. Call sites await window.ckLoadScript(...) only when the feature is
+    // actually opened.
+    window.ckLoadScript = function (src, test) {
+      if (test && test()) return Promise.resolve();
+      window.__ckScriptCache = window.__ckScriptCache || {};
+      if (window.__ckScriptCache[src]) return window.__ckScriptCache[src];
+      return (window.__ckScriptCache[src] = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.onload = function () { resolve(); };
+        s.onerror = function () {
+          delete window.__ckScriptCache[src];
+          reject(new Error("Failed to load " + src));
+        };
+        document.head.appendChild(s);
+      }));
+    };
+
+    // Login may be clicked before the deferred auth.js has executed. Queue the
+    // submit and show a busy state instead of silently doing nothing.
+    window.ckSubmitLogin = function () {
+      if (typeof window.doLogin === "function") return window.doLogin();
+      var btn = document.getElementById("login-submit-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Loading…";
+        btn.dataset.pendingLogin = "1";
+      }
+      window.__ckPendingLogin = true;
+    };
+    window.addEventListener("DOMContentLoaded", function () {
+      if (window.__ckPendingLogin && typeof window.doLogin === "function") {
+        window.__ckPendingLogin = false;
+        window.doLogin();
+      }
+    });
+  </script>
   <meta charset="UTF-8"/>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
@@ -34,25 +77,21 @@
   <link href="/lms/fonts/fonts.css" rel="stylesheet"/>
   <link rel="stylesheet" href="/lms/styles.css?v=20261011a"/>
 
-   <!-- Local Libraries (self-hosted) -->
-   <script src="/lms/lib/chess.min.js"></script>
-   <script src="/lms/lib/chart.umd.min.js"></script>
-   <script src="/lms/lib/supabase.umd.min.js"></script>
-   <script src="/lms/lib/xlsx.full.min.js"></script>
-   <script src="/lms/lib/html5-qrcode.min.js"></script>
-   <script src="/lms/lib/jspdf.umd.min.js"></script>
-   <script src="/lms/lib/jspdf.plugin.autotable.min.js"></script>
-   <script src="/lms/lib/qrious.min.js"></script>
-   <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+   <!-- Local Libraries (self-hosted). Heavy feature-only libraries
+        (xlsx, html5-qrcode, jsPDF, QRious, html2canvas) are loaded on demand
+        by window.ckLoadScript, not on every login. -->
+   <script defer src="/lms/lib/chess.min.js"></script>
+   <script defer src="/lms/lib/chart.umd.min.js"></script>
+   <script defer src="/lms/lib/supabase.umd.min.js"></script>
 
    <!-- Security Hardening - Fully offline-first, only Supabase external -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.supabase.co https://html2canvas.hertzen.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://*.supabase.co https://i.ibb.co https://*.ibb.co https://api.imgbb.com https://flagcdn.com https://*.flagcdn.com https://*.chessable.com https://chessable.com https://*.lichess.org https://lichess.org https://*.chess.com https://chess.com https://images.chesscomfiles.com https://*.chesscomfiles.com https://img.youtube.com https://i.ytimg.com https://*.ytimg.com https://*.youtube.com https://youtube.com; connect-src 'self' https://cdnjs.cloudflare.com https://*.cloudflare.com https://open.er-api.com https://*.er-api.com https://er-api.com https://cdn.jsdelivr.net https://*.supabase.co wss://*.supabase.co https://api.imgbb.com https://ipapi.co https://ip-api.com https://ipinfo.io https://html2canvas.hertzen.com https://lichess.org https://*.lichess.org https://explorer.lichess.ovh https://*.lichess.ovh https://api.chess.com https://*.chess.com https://chessable.com https://*.chessable.com; frame-src 'self' https://lichess.org https://*.lichess.org https://www.youtube.com https://www.youtube-nocookie.com https://youtube.com https://*.youtube.com https://chess.com https://*.chess.com;"/>
   <meta name="referrer" content="strict-origin-when-cross-origin"/>
   <!-- X-Frame-Options must be an HTTP header, not a meta tag — set in vercel.json -->
 
-  <script src="/lms/js/config.js?t=20260601c"></script>
+  <script defer src="/lms/js/config.js?t=20260601c"></script>
 
-  <script src="/lms/js/avatar-utils.js"></script>
+  <script defer src="/lms/js/avatar-utils.js"></script>
 </head>
 <!-- Starts in login-mode so the authenticated shell (sidebar, top bar, floating
      widgets) never flashes before DOMContentLoaded decides the real state.
@@ -98,7 +137,7 @@
       <p style="font-size: 12px; color: var(--gold, #d4af37); text-transform: uppercase; letter-spacing: 3px; font-weight: 700; margin: 0;">CHESS ACADEMY</p>
     </div>
 
-<form onsubmit="event.preventDefault(); window.doLogin();">
+<form onsubmit="event.preventDefault(); window.ckSubmitLogin();">
        <div class="form-group">
          <label class="label">Email or Username</label>
          <input type="text" id="li-user" class="input-field" placeholder="Enter email or username" autocomplete="username">
@@ -544,6 +583,7 @@
        <div class="dash-grid" style="margin-bottom:14px">
          <div class="card card-clickable" onclick="setPage('bills')"><div class="stat-label">Last Month Due Amount</div><div class="stat-value" style="color: var(--ivory) !important; font-weight:800;" id="s-last-due">₹0</div></div>
          <div class="card card-clickable" onclick="setPage('bills')"><div class="stat-label">Current Month Due</div><div class="stat-value" style="color: var(--gold) !important; font-weight:800;" id="s-curr-due">₹0</div></div>
+         <div class="card card-clickable" onclick="setPage('bills')"><div class="stat-label">Current Month Overdue</div><div class="stat-value" style="color: var(--danger) !important; font-weight:800;" id="s-curr-overdue">₹0</div></div>
          <div class="card card-clickable" onclick="setPage('bills')"><div class="stat-label">Current Month Pending</div><div class="stat-value theme-adaptive-pending" id="s-curr-pending">₹0</div></div>
          <div class="card card-clickable" onclick="setPage('bills')"><div class="stat-label">Total Pending</div><div class="stat-value" style="color: #0d9488 !important; font-weight:800;" id="s-total-outstanding">₹0</div></div>
        </div>
@@ -4975,35 +5015,35 @@
 
    <!-- PDF libraries loaded dynamically in reporting.js -->
 
-      <script src="/lms/js/telemetry.js?v=1.0" charset="utf-8"></script>
-      <script src="/lms/js/productivity.js?v=1.2&t=20260601c" charset="utf-8"></script>
-      <script src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
-      <script src="/lms/js/access.js?v=1.9&t=20260730b"></script>
-      <script src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
-      <script src="/lms/scripts.js?v=20261011a" charset="utf-8"></script>
-      <script src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
-      <script src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
-      <script src="/lms/js/expenditures.js?v=1.1&t=20260601d" charset="utf-8"></script>
-      <script src="/lms/js/calculator.js?v=1.0" charset="utf-8"></script>
-      <script src="/lms/js/study-pgn.js?v=1.0" charset="utf-8"></script>
-      <script src="/lms/js/game-review.js?v=1.0" charset="utf-8"></script>
-      <script src="/lms/js/report-card.js?v=1.0" charset="utf-8"></script>
-      <script src="/lms/js/reporting.js?v=v13&t=20260602c" charset="utf-8"></script>
-      <script src="/lms/js/ai-assistant.js?v=v4&t=20260601" charset="utf-8"></script>
-      <script src="/lms/js/auth.js?v=v5&t=20260730a" charset="utf-8"></script>
-      <script src="/lms/js/router.js?v=20260529" charset="utf-8"></script>
-      <script src="/lms/js/main.js?v=20260529" charset="utf-8"></script>
-      <script src="/lms/js/chessboard.js?v=20260529" charset="utf-8"></script>
-      <script src="/lms/js/admin.js?v=20260529" charset="utf-8"></script>
-      <script src="/lms/js/student.js?v=20260529" charset="utf-8"></script>
-      <script src="/lms/js/coach.js?v=20260817" charset="utf-8"></script>
-      <script src="/lms/js/batch-passwords.js" charset="utf-8"></script>
-      <script src="/lms/js/encryption.js?v=20260529" charset="utf-8"></script>
-      <script src="/lms/js/scripts_patch.js?v=2.3&t=20260529" charset="utf-8"></script>
-      <script src="/lms/js/automation.js?v=3.9&t=20260529" charset="utf-8"></script>
-      <script src="/lms/js/schedule.js?v=2.2&t=20260817" charset="utf-8"></script>
+      <script defer src="/lms/js/telemetry.js?v=1.0" charset="utf-8"></script>
+      <script defer src="/lms/js/productivity.js?v=1.2&t=20260601c" charset="utf-8"></script>
+      <script defer src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
+      <script defer src="/lms/js/access.js?v=1.9&t=20260730b"></script>
+      <script defer src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
+      <script defer src="/lms/scripts.js?v=20261011a" charset="utf-8"></script>
+      <script defer src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
+      <script defer src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
+      <script defer src="/lms/js/expenditures.js?v=1.1&t=20260601d" charset="utf-8"></script>
+      <script defer src="/lms/js/calculator.js?v=1.0" charset="utf-8"></script>
+      <script defer src="/lms/js/study-pgn.js?v=1.0" charset="utf-8"></script>
+      <script defer src="/lms/js/game-review.js?v=1.0" charset="utf-8"></script>
+      <script defer src="/lms/js/report-card.js?v=1.0" charset="utf-8"></script>
+      <script defer src="/lms/js/reporting.js?v=v13&t=20260602c" charset="utf-8"></script>
+      <script defer src="/lms/js/ai-assistant.js?v=v4&t=20260601" charset="utf-8"></script>
+      <script defer src="/lms/js/auth.js?v=v5&t=20260730a" charset="utf-8"></script>
+      <script defer src="/lms/js/router.js?v=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/main.js?v=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/chessboard.js?v=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/admin.js?v=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/student.js?v=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/coach.js?v=20260817" charset="utf-8"></script>
+      <script defer src="/lms/js/batch-passwords.js" charset="utf-8"></script>
+      <script defer src="/lms/js/encryption.js?v=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/scripts_patch.js?v=2.3&t=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/automation.js?v=3.9&t=20260529" charset="utf-8"></script>
+      <script defer src="/lms/js/schedule.js?v=2.2&t=20260817" charset="utf-8"></script>
  
-      <script src="/lms/js/attendance_extension.js?v=2.0&t=20261011" charset="utf-8"></script>
+      <script defer src="/lms/js/attendance_extension.js?v=2.0&t=20261011" charset="utf-8"></script>
 
 <!-- Combined Class Session (Homework + Attendance) Modal -->
        <div class="modal" id="quick-class-session-modal">

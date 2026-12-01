@@ -649,10 +649,21 @@
   };
 
   // Calendar Sync (Downloads .ics file)
-  // Generate & download a shareable event poster (uses html2canvas, already loaded).
-  window.downloadTournamentPoster = function (tournamentId) {
+  // Generate & download a shareable event poster (html2canvas is loaded on first use).
+  window.downloadTournamentPoster = async function (tournamentId) {
     const t = tournamentsData.find(x => String(x.id) === String(tournamentId));
     if (!t) return;
+    if (typeof window.html2canvas === "undefined" && typeof window.ckLoadScript === "function") {
+      try {
+        await window.ckLoadScript(
+          "https://html2canvas.hertzen.com/dist/html2canvas.min.js",
+          () => typeof window.html2canvas !== "undefined",
+        );
+      } catch (_) {
+        if (window.toast) window.toast('Poster engine failed to load. Check your connection and retry.', 'error');
+        return;
+      }
+    }
     if (typeof html2canvas === 'undefined') {
       if (window.toast) window.toast('Poster engine not loaded yet, please retry.', 'error');
       return;

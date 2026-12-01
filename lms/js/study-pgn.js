@@ -3651,7 +3651,11 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => StudyPGN.init());
   } else {
-    StudyPGN.init();
+    // The script can load deferred (readyState "interactive"). initCustomBoard
+    // and the rest of the module are assigned LATER in this same file, so an
+    // immediate init() throws "initCustomBoard is not a function". Defer one
+    // tick to let the module finish defining itself first.
+    setTimeout(() => StudyPGN.init(), 0);
   }
 
   // ── Custom Board Setup & FEN Builder Engine ──

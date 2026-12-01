@@ -1105,7 +1105,7 @@
     );
   };
 
-  window.downloadScheduleCardImage = function () {
+  window.downloadScheduleCardImage = async function () {
     const target = document.getElementById("sch-render-target");
     if (!target)
       return window.toast("Please generate preview first", "warning");
@@ -1125,6 +1125,17 @@
       if (sel && sel.selectedIndex >= 0) {
         stName =
           sel.options[sel.selectedIndex].text.split("(")[0].trim() || "Student";
+      }
+    }
+
+    if (typeof window.html2canvas === "undefined" && typeof window.ckLoadScript === "function") {
+      try {
+        await window.ckLoadScript(
+          "https://html2canvas.hertzen.com/dist/html2canvas.min.js",
+          () => typeof window.html2canvas !== "undefined",
+        );
+      } catch (_) {
+        return window.toast("Image engine failed to load. Check your connection and retry.", "error");
       }
     }
 

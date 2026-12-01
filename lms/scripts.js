@@ -547,7 +547,15 @@
 
         if (!sbSessionTok && window.supabaseClient.auth.getSession) {
 
-          const { data: sessData } = await window.supabaseClient.auth.getSession().catch(() => ({ data: null }));
+          // getSession() can trigger a token refresh against GoTrue. If Auth
+          // is degraded that refresh hangs and no API call ever reaches its
+          // own timeout, so cap it here as well.
+          const sessResult = await Promise.race([
+            window.supabaseClient.auth.getSession().catch(() => ({ data: null })),
+            new Promise((resolve) => setTimeout(() => resolve({ data: null }), 3000)),
+          ]);
+
+          const sessData = sessResult && sessResult.data;
 
           if (sessData?.session?.access_token) sbSessionTok = sessData.session.access_token;
 
@@ -607,9 +615,24 @@
 
 
 
+    // Optional per-call timeout. Auth and bootstrap calls pass one so a slow
+    // or degraded backend can never leave the login/dashboard spinner hanging
+    // forever (the browser's default fetch timeout can be minutes).
+    const timeoutMs = Number(options.timeoutMs) || 0;
+
+    const timeoutController = timeoutMs > 0 && !options.signal ? new AbortController() : null;
+
+    const timeoutTimer = timeoutController
+      ? setTimeout(() => timeoutController.abort(), timeoutMs)
+      : null;
+
     try {
 
-      let res = await fetch(url, { ...options, headers });
+      let res = await fetch(url, {
+        ...options,
+        headers,
+        ...(timeoutController ? { signal: timeoutController.signal } : {}),
+      });
 
 
 
@@ -629,11 +652,20 @@
 
       if (!options.silent) {
 
-        console.warn(`[API] Connection failed for ${endpoint}:`, e.message || e);
+        const isTimeout = e && (e.name === 'AbortError' || e.name === 'TimeoutError');
+
+        console.warn(
+          `[API] ${isTimeout ? `Timed out after ${timeoutMs}ms` : 'Connection failed'} for ${endpoint}:`,
+          e.message || e,
+        );
 
       }
 
       return { ok: false, status: 0, json: async () => ({}) };
+
+    } finally {
+
+      if (timeoutTimer) clearTimeout(timeoutTimer);
 
     }
 
@@ -8545,12 +8577,14 @@
         if (pst !== "paid" && pst !== "completed" && pst !== "pending") return false;
         if (!isTuitionPayment(p)) return false;
         if (String(p.student_id || "").trim().toLowerCase() !== sid) return false;
-        // Check applied_month first
-        if (p.applied_month) {
-          const k = normalizeMonth(p.applied_month);
-          if (k === monthKey) return true;
-        }
-        // Fall back to payment_date / created_at
+        // An explicit applied_month is authoritative. Never fall through to
+        // payment_date when it points at a different month: a July payment
+        // that settles June would otherwise also satisfy July, double-counting
+        // the same cash across two billing months.
+        if (p.applied_month) return normalizeMonth(p.applied_month) === monthKey;
+
+        // Fall back to payment_date / created_at only for legacy rows that
+        // never recorded a billing month.
         const pd = new Date(p.payment_date || p.created_at);
         if (isNaN(pd.getTime())) return false;
         const pKey = `${pd.getUTCFullYear()}-${String(pd.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -8604,9 +8638,29 @@
   //     student Inactive / Skipped / Not Enrolled / No Fee Required in the
   //     month being calculated never adds revenue for that month.
   // Payments recorded against a student that no longer resolves (deleted row
-  // / id from another dataset) cannot be verified against a billable student;
-  // their first booked tuition row still counts at face value, because the
-  // cash itself was not proven invalid.
+  // / id from another dataset) cannot be attributed to a registry row, so they
+  // are reported separately (collectUnlinkedTuitionRevenue) and never inflate
+  // the headline Collected figure.
+  // Canonical amount one student contributes to a month's COLLECTED revenue.
+  // Status is the gate: only a month the engine settles as "Paid" counts. The
+  // amount is the agreed monthly fee (fee-normalized), never the raw sum of
+  // payment rows, so part-payments / advances / combined rows cannot make the
+  // dashboard disagree with the registry.
+  function getStudentCollectedForMonth(s, month, year) {
+    if (!s) return 0;
+    // Pre-July-2026 months are never billed (the engine reports them as "Paid"
+    // only so phantom arrears are not invented), so they must never add
+    // revenue - otherwise a historical registry month would disagree with the
+    // dashboard, which applies the same billing floor.
+    if (_isBeforeBillingFloor(year, month)) return 0;
+    if (getStudentPaymentStatus(s, month, year) !== "Paid") return 0;
+    return Number(getStudentMonthlyFee(s)) || 0;
+  }
+  window.getStudentCollectedForMonth = getStudentCollectedForMonth;
+  // Exposed for diagnostics / reconciliation tests (read-only helpers).
+  window.collectMonthlyTuitionRevenue = collectMonthlyTuitionRevenue;
+  window.collectUnlinkedTuitionRevenue = collectUnlinkedTuitionRevenue;
+
   function collectMonthlyTuitionRevenue(month, year, pool) {
     const students = Array.isArray(pool)
       ? pool
@@ -8614,31 +8668,43 @@
         ? allStudents || []
         : [];
     if (_isBeforeBillingFloor(year, month)) return 0;
+    let total = 0;
+    students.forEach((s) => {
+      total += getStudentCollectedForMonth(s, month, year);
+    });
+    return total;
+  }
+
+  // Unlinked tuition cash (payment rows whose student_id no longer resolves).
+  // Reported separately on the dashboard card tooltip; it is NEVER added to
+  // the headline because the Student Registry cannot show a student for it and
+  // adding it silently was the main reason the two screens disagreed.
+  function collectUnlinkedTuitionRevenue(month, year, pool) {
+    if (_isBeforeBillingFloor(year, month)) return 0;
     const targetKey = _normMonthKey(month, year);
-    // Resolution universe = the FULL student table, independent of `pool`.
-    // A restricted pool must not re-brand known students as orphans, and the
-    // engine already handles every resolvable student that IS in the pool.
     const knownSids = new Set();
-    (typeof allStudents !== "undefined" ? allStudents || [] : []).forEach((x) => {
+    const students = Array.isArray(pool)
+      ? pool
+      : typeof allStudents !== "undefined"
+        ? allStudents || []
+        : [];
+    students.forEach((x) => {
       const sid = String((x && x.id) || "").trim().toLowerCase();
       if (sid) knownSids.add(sid);
     });
-    const settledSids = new Set();
     let total = 0;
-    students.forEach((s) => {
-      if (!s) return;
-      const sid = String((s && s.id) || "").trim().toLowerCase();
-      if (getStudentPaymentStatus(s, month, year) !== "Paid") return;
-      total += getStudentMonthlyFee(s) || 0;
-      if (sid) settledSids.add(sid);
-   });
-    (typeof allPayments !== "undefined" ? allPayments || [] : []).forEach((p) => {
+    const payments = Array.isArray(window.allPayments)
+      ? window.allPayments
+      : typeof allPayments !== "undefined"
+        ? allPayments || []
+        : [];
+    payments.forEach((p) => {
       if (!p) return;
       const st = String(p.status || "").toLowerCase();
       if (st !== "paid" && st !== "completed") return;
       if (!isTuitionPayment(p)) return;
       const sid = String(p.student_id || "").trim().toLowerCase();
-      if (!sid || settledSids.has(sid) || knownSids.has(sid)) return;
+      if (!sid || knownSids.has(sid)) return;
       const booked = p.applied_month ? normalizeMonth(p.applied_month) : null;
       const key =
         booked ||
@@ -8649,7 +8715,6 @@
             : `${pd.getUTCFullYear()}-${String(pd.getUTCMonth() + 1).padStart(2, "0")}`;
         })();
       if (!key || key !== targetKey) return;
-      settledSids.add(sid);
       total += parseInt(p.amount || 0, 10) || 0;
     });
     return total;
@@ -9461,11 +9526,18 @@
 
     if (!s) return DEFAULT_MONTHLY_FEE;
 
-    return (
+    // An explicit ₹0 fee is a real value (scholarship / no-fee student), not a
+    // missing field. The old `|| DEFAULT_MONTHLY_FEE` turned every ₹0 into
+    // ₹1,500, which inflated both Collected and Pending totals and made those
+    // students impossible to reconcile against the registry. Only a genuinely
+    // absent / non-numeric fee falls back to the academy default.
+    const raw = s.monthly_fee ?? s.fee ?? s.fees ?? s.tuition_fee ?? s.fee_amount;
 
-      parseInt(s.monthly_fee || s.fee || s.fees || s.tuition_fee || s.fee_amount || 0) || DEFAULT_MONTHLY_FEE
+    if (raw === null || raw === undefined || raw === "") return DEFAULT_MONTHLY_FEE;
 
-    );
+    const parsed = parseInt(raw, 10);
+
+    return Number.isFinite(parsed) ? parsed : DEFAULT_MONTHLY_FEE;
 
   }
 
@@ -12621,13 +12693,19 @@
 
   let html5QrcodeScanner = null;
 
-  window.openScannerModal = function () {
+  window.openScannerModal = async function () {
 
     const eventId = window.currentManageEventId;
 
     if (!eventId) return toast("No active event selected", "error");
 
-
+    if (!window.Html5QrcodeScanner) {
+      try {
+        await window.ckLoadScript("/lms/lib/html5-qrcode.min.js", () => !!window.Html5QrcodeScanner);
+      } catch (_) {
+        return toast("QR scanner failed to load. Check your connection and retry.", "error");
+      }
+    }
 
     openModal("qr-scanner-modal");
 
@@ -12776,6 +12854,10 @@
     toast("Generating certificates... Please wait.", "info");
 
     try {
+
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        await window.ckLoadScript("/lms/lib/jspdf.umd.min.js", () => !!(window.jspdf && window.jspdf.jsPDF));
+      }
 
       const doc = new window.jspdf.jsPDF({ orientation: "landscape" });
 
@@ -13077,6 +13159,14 @@
 
     try {
 
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        await window.ckLoadScript("/lms/lib/jspdf.umd.min.js", () => !!(window.jspdf && window.jspdf.jsPDF));
+      }
+
+      if (!window.QRious) {
+        await window.ckLoadScript("/lms/lib/qrious.min.js", () => !!window.QRious);
+      }
+
       // Standard portrait A4: 210 x 297 mm
 
       const doc = new window.jspdf.jsPDF({ orientation: "portrait" });
@@ -13316,6 +13406,17 @@
 
 
     try {
+
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        await window.ckLoadScript("/lms/lib/jspdf.umd.min.js", () => !!(window.jspdf && window.jspdf.jsPDF));
+      }
+
+      if (!window.jspdf.jsPDF.API || !window.jspdf.jsPDF.API.autoTable) {
+        await window.ckLoadScript("/lms/lib/jspdf.plugin.autotable.min.js", () => {
+          const api = window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API;
+          return !!(api && api.autoTable);
+        });
+      }
 
       const doc = new window.jspdf.jsPDF();
 
@@ -14103,6 +14204,11 @@
 
   async function loadAllData(forceRefresh = false) {
 
+    // A degraded backend must not leave the dashboard spinner up forever.
+    // Cap the bootstrap requests, then fall back to cache/local Supabase.
+    const DATA_FETCH_TIMEOUT_MS = 15000;
+    const DATA_FALLBACK_TIMEOUT_MS = 8000;
+
     if (loadDebounceTimer) clearTimeout(loadDebounceTimer);
 
     // Concurrent callers used to hit `if (isLoadingData) return;` and get an
@@ -14259,29 +14365,27 @@ syncCoachDropdowns();
 
 
 
-        const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10, res11] = await Promise.all([
+        const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10] = await Promise.all([
 
-          apiCall("/api/coaches"),
+          apiCall("/api/coaches", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/students?limit=1000"),
+          apiCall("/api/students?limit=1000", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/attendance"),
+          apiCall("/api/attendance", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/payments?order=payment_date.desc&limit=5000"),
+          apiCall("/api/payments?order=payment_date.desc&limit=5000", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/messages"),
+          apiCall("/api/messages", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/rating_history"),
+          apiCall("/api/rating_history", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/resources"),
+          apiCall("/api/resources", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/achievements"),
+          apiCall("/api/achievements", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/events"),
+          apiCall("/api/events", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
-          apiCall("/api/batches"),
-
-          apiCall("/api/homework", { silent: true }),
+          apiCall("/api/batches", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
         ]);
 
@@ -14487,16 +14591,6 @@ syncCoachDropdowns();
 
         }
 
-        if (res11.ok) {
-
-          const d = await res11.json();
-
-          allHomework = d.data || d || [];
-
-          window.allHomework = allHomework;
-
-        }
-
 
 
         if (allStudents.length === 0 && window.supabaseClient) {
@@ -14505,15 +14599,29 @@ syncCoachDropdowns();
 
             console.log('[Sync] Edge API returned 0 students, querying Supabase directly...');
 
+            const sbFallback = (query) => Promise.race([
+
+              query,
+
+              new Promise((_, reject) => setTimeout(
+
+                () => reject(new Error('Supabase fallback timed out')),
+
+                DATA_FALLBACK_TIMEOUT_MS,
+
+              )),
+
+            ]);
+
             const [studsRes, batchesRes, attRes, hwRes] = await Promise.all([
 
-              window.supabaseClient.from('students').select('*'),
+              sbFallback(window.supabaseClient.from('students').select('*')),
 
-              window.supabaseClient.from('batches').select('*'),
+              sbFallback(window.supabaseClient.from('batches').select('*')),
 
-              window.supabaseClient.from('attendance').select('*'),
+              sbFallback(window.supabaseClient.from('attendance').select('*')),
 
-              window.supabaseClient.from('homework_assignments').select('*'),
+              sbFallback(window.supabaseClient.from('homework_assignments').select('*')),
 
             ]);
 
@@ -15096,6 +15204,22 @@ syncCoachDropdowns();
 
         isLoadingData = false;
 
+        // Homework is a heavy endpoint (~8 s) and is not needed to paint the
+        // dashboard, registry or finance views. Load it AFTER the core sync so
+        // login/dashboard render immediately; the homework page re-renders when
+        // the user opens it (and loadHomeworkData keeps its own 30 s cache).
+        setTimeout(() => {
+          if (typeof loadHomeworkData !== "function") return;
+          loadHomeworkData()
+            .then(() => {
+              const active = document.querySelector(".page.active")?.id;
+              if (active === "page-homework" && window.renderHomeworkPage) {
+                window.renderHomeworkPage();
+              }
+            })
+            .catch(() => {});
+        }, 0);
+
       } catch (err) {
 
         console.error("[Sync] Critical Error:", err);
@@ -15273,10 +15397,6 @@ let homeworkLoadPromise = null;
         allHomework = fetchedHomework || [];
 
         window.allHomework = allHomework;
-
-      } finally {
-
-        homeworkLoadPromise = null;
 
       }
 
@@ -17864,6 +17984,31 @@ setTimeout(function () {
   }
 
 
+  // Expenditure summaries take 3-4 s and renderDash can run several times per
+  // sync (initial dashboard render, silent refresh, role switch). Cache by
+  // month and reuse the in-flight promise so concurrent renders share ONE
+  // request instead of firing three identical ones.
+  const _EXP_SUMMARY_CACHE = new Map();
+  const EXP_SUMMARY_TTL = 60000;
+
+  function getExpenditureSummaryForMonth(monthStr) {
+    const now = Date.now();
+    const hit = _EXP_SUMMARY_CACHE.get(monthStr);
+    if (hit && now - hit.at < EXP_SUMMARY_TTL) return hit.promise;
+    const promise = apiCall(`/api/expenditures?mode=summary&month=${monthStr}`, { silent: true })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .catch((err) => {
+        _EXP_SUMMARY_CACHE.delete(monthStr);
+        throw err;
+      });
+    _EXP_SUMMARY_CACHE.set(monthStr, { at: now, promise });
+    return promise;
+  }
+
+
   function renderDash() {
 
     // 1. Recalculate Payment Map for freshness (Deduplicated by month)
@@ -18024,6 +18169,7 @@ setTimeout(function () {
     let lastMonthDueAmount = 0;
     let currMonthPending = 0;
     let currMonthDue = 0;
+    let currMonthOverdue = 0;
     let totalPotential = 0;
 
     targetStudents.forEach((s) => {
@@ -18065,12 +18211,18 @@ setTimeout(function () {
 
       if (monthsRequired >= 1 && !isSkippedNow && fee > 0) totalPotential += fee;
 
-      // Current Month Pending/Due split
+      // Current month status buckets. Keep Pending / Due / Overdue separate so
+      // the dashboard cards match the Student Registry cards one-for-one:
+      //   Pending  = due date not reached yet
+      //   Due      = due date reached, month not over
+      //   Overdue  = month ended without payment
+      // The old code folded Overdue into "Current Month Due", so the dashboard
+      // Due card was always higher than the registry Due card whenever anybody
+      // was overdue.
       if (status !== "Paid" && !isSkippedNow && fee > 0) {
-        currMonthPending += fee;
-        if (status === "Due" || status === "Overdue") {
-          currMonthDue += fee;
-        }
+        if (status === "Pending") currMonthPending += fee;
+        else if (status === "Due") currMonthDue += fee;
+        else if (status === "Overdue") currMonthOverdue += fee;
       }
 
       // "Last Month Due" is the actionable chase figure for the viewed month.
@@ -18091,7 +18243,7 @@ setTimeout(function () {
       }
     });
 
-    const totalOutstanding = currMonthPending + lastMonthDueAmount;
+    const totalOutstanding = currMonthPending + currMonthDue + currMonthOverdue + lastMonthDueAmount;
 
     // --- Collection Rate Calculation ---
 
@@ -18117,9 +18269,30 @@ setTimeout(function () {
 
     // Update UI
 
-    if ($("s-curr-collected")) $("s-curr-collected").textContent = "₹" + currCollected.toLocaleString();
+    const monthLabel = new Date(Date.UTC(targetYear, targetMonth, 1))
+      .toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+    const unlinkedCollected = collectUnlinkedTuitionRevenue(targetMonth, targetYear);
 
-    if ($("s-prev-collected")) $("s-prev-collected").textContent = "₹" + prevCollected.toLocaleString();
+    if ($("s-curr-collected")) {
+      $("s-curr-collected").textContent = "₹" + currCollected.toLocaleString();
+      const card = $("s-curr-collected").closest(".card");
+      const label = card && card.querySelector(".stat-label");
+      if (label) label.textContent = `Collected ${monthLabel}`;
+      if (card) {
+        card.title = unlinkedCollected > 0
+          ? `Fees collected for ${monthLabel}. Fee-normalized, tuition only. Excludes ₹${unlinkedCollected.toLocaleString()} in payments with no matching student (not shown in the registry).`
+          : `Fees collected for ${monthLabel}. Fee-normalized, tuition only; matches Student Registry → Paid.`;
+      }
+    }
+
+    if ($("s-prev-collected")) {
+      const prevLabelDate = new Date(Date.UTC(prevMonthDate.getUTCFullYear(), prevMonthDate.getUTCMonth(), 1))
+        .toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+      $("s-prev-collected").textContent = "₹" + prevCollected.toLocaleString();
+      const card = $("s-prev-collected").closest(".card");
+      const label = card && card.querySelector(".stat-label");
+      if (label) label.textContent = `Collected ${prevLabelDate}`;
+    }
 
     if ($("s-total-revenue"))
 
@@ -18131,13 +18304,20 @@ setTimeout(function () {
 
       $("s-last-due").textContent = "₹" + lastMonthDueAmount.toLocaleString();
 
-    if ($("s-curr-due"))
-
+    if ($("s-curr-due")) {
       $("s-curr-due").textContent = "₹" + currMonthDue.toLocaleString();
+      $("s-curr-due").parentElement.title = "Fees whose due date has arrived this month but are not yet overdue.";
+    }
 
-    if ($("s-curr-pending"))
+    if ($("s-curr-overdue")) {
+      $("s-curr-overdue").textContent = "₹" + currMonthOverdue.toLocaleString();
+      $("s-curr-overdue").parentElement.title = "Fees for this month whose due date passed without payment.";
+    }
 
-      $("s-curr-pending").textContent = "₹" + Math.max(0, currMonthPending - currMonthDue).toLocaleString();
+    if ($("s-curr-pending")) {
+      $("s-curr-pending").textContent = "₹" + currMonthPending.toLocaleString();
+      $("s-curr-pending").parentElement.title = "Fees not due yet this month (due date is still ahead).";
+    }
 
     if ($("s-total-outstanding"))
 
@@ -18179,15 +18359,7 @@ setTimeout(function () {
 
       const monthStr = `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}`;
 
-      apiCall(`/api/expenditures?mode=summary&month=${monthStr}`, { silent: true })
-
-        .then((res) => {
-
-          if (res.ok) return res.json();
-
-          throw new Error(`HTTP ${res.status}`);
-
-        })
+      getExpenditureSummaryForMonth(monthStr)
 
         .then((summary) => {
 
@@ -19537,7 +19709,7 @@ setTimeout(function () {
 
         if (role !== "coach") {
 
-          updateStudentSummaryCards(allFilteredStuds, targetMonth, targetYear);
+          updateStudentSummaryCards(getRegistrySummaryPool(allFilteredStuds), targetMonth, targetYear);
 
         }
 
@@ -19557,7 +19729,7 @@ setTimeout(function () {
 
 
 
-      updateStudentSummaryCards(allFilteredStuds, targetMonth, targetYear);
+      updateStudentSummaryCards(getRegistrySummaryPool(allFilteredStuds), targetMonth, targetYear);
 
 
 
@@ -20185,47 +20357,20 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
   /* Totals footer for the Student Registry.
 
-     Sums the amount that matches whatever the payment-status filter is showing:
-
-     for "Paid" that is what was actually collected for the billing month (from
-
-     the payments ledger, so part-payments and edited amounts stay honest);
-
-     for Pending / Due / Overdue there is no ledger row yet, so it is the fee
-
-     still outstanding. With no filter it breaks the list down by status. */
+     Uses the SAME canonical rule as the dashboard and summary cards: a
+     student-month contributes the agreed monthly fee exactly once when the
+     payment engine settles it as "Paid", regardless of how many ledger rows or
+     part-payments exist. Pending / Due / Overdue contribute the fee still
+     outstanding. With no filter it breaks the list down by status. */
 
   function studentPaidAmountForMonth(s, targetMonth, targetYear) {
 
-    const key = `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}`;
-
-    const sid = String(s.id || "").trim().toLowerCase();
-
-    const agreedFee = Number(getStudentMonthlyFee(s)) || 0;
-
-    const rows = (window.allPayments || allPayments || []).filter((p) => {
-
-      if (String(p.student_id || "").trim().toLowerCase() !== sid) return false;
-
-      const st = (p.status || "").toLowerCase();
-
-      if (st !== "paid" && st !== "completed") return false;
-
-      if (p.applied_month) return normalizeMonth(p.applied_month) === key;
-
-      const pd = new Date(p.payment_date || p.created_at);
-
-      if (isNaN(pd.getTime())) return false;
-
-      return pd.getUTCFullYear() + "-" + String(pd.getUTCMonth() + 1).padStart(2, "0") === key;
-
-    });
-
-    const sum = rows.reduce((t, p) => t + (Number(p.amount) || 0), 0);
-
-    // Return actual payment sum if recorded for this month, otherwise standard agreed monthly fee
-
-    return sum > 0 ? sum : agreedFee;
+    // Use the same fee-normalized rule as the dashboard and the summary cards.
+    // The old implementation summed raw ledger rows and included event fees,
+    // so part-payments, advances and tournament entries made this footer
+    // disagree with every other revenue surface. Unlinked payments cannot be
+    // shown against a student and are reported separately on the dashboard.
+    return getStudentCollectedForMonth(s, targetMonth, targetYear);
 
   }
 
@@ -20385,6 +20530,31 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
 
 
+  // Registry summary cards: when no filter is active they are the ACADEMY-WIDE
+  // month totals (identical population and fee rule to the dashboard's
+  // Collected figure). As soon as the admin drills into a search / coach /
+  // status / date filter the cards intentionally summarize that filtered set.
+  // This removes the old default mismatch where archived or filtered-out
+  // students counted on the dashboard but silently disappeared here.
+  function hasActiveRegistryFilters() {
+    const ids = [
+      "f-search", "f-coach", "f-session", "f-enroll-status", "f-status",
+      "f-learning-mode", "f-min-fee", "f-max-fee", "f-due-date-stud",
+      "f-enroll-date-stud", "f-last-updated-stud",
+    ];
+    return ids.some((id) => {
+      const el = $(id);
+      return !!(el && String(el.value || "").trim());
+    });
+  }
+
+  function getRegistrySummaryPool(filteredStuds) {
+    if ((role === "admin" || role === "master") && !hasActiveRegistryFilters()) {
+      return allStudents || window.allStudents || filteredStuds || [];
+    }
+    return filteredStuds || [];
+  }
+
   function updateStudentSummaryCards(studs, targetMonth, targetYear) {
     try {
       const money = (n) => "\u20B9" + Math.round(n).toLocaleString("en-IN");
@@ -20393,6 +20563,12 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
         if (!el) return;
         el.innerHTML = count + (amount !== undefined ? ` <span style="font-size:11px; font-weight:500; opacity:0.7;">(${money(amount)})</span>` : "");
       };
+      const cardBox = $("student-summary-cards");
+      if (cardBox) {
+        cardBox.title = hasActiveRegistryFilters()
+          ? "Totals reflect the current registry filters."
+          : "Academy-wide totals for the selected month - matches the dashboard Collected figure.";
+      }
 
       // Detect "never billed" with ONE pass over the ledger; the old code ran
       // a .some() scan of allPayments per student (O(students × payments)).
@@ -20427,7 +20603,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
         totalAmount += fee;
         if (st === "Paid") {
           paidCount++;
-          paidAmount += fee;
+          paidAmount += getStudentCollectedForMonth(s, targetMonth, targetYear);
         } else if (st === "Pending") {
           pendingCount++;
           pendingAmount += fee;
@@ -38546,6 +38722,22 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
     if (typeof XLSX === "undefined") {
 
+      try {
+
+        await window.ckLoadScript("/lms/lib/xlsx.full.min.js", () => typeof XLSX !== "undefined");
+
+      } catch (_) {
+
+        toast("Export library failed to load. Check your connection and try again.", "error");
+
+        return;
+
+      }
+
+    }
+
+    if (typeof XLSX === "undefined") {
+
       toast(
 
         "Export library not loaded yet. Please wait a moment and try again.",
@@ -39037,9 +39229,25 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
 
 
-  function exportData() {
+  async function exportData() {
 
     // FIX #8: Guard against missing XLSX library
+
+    if (typeof XLSX === "undefined") {
+
+      try {
+
+        await window.ckLoadScript("/lms/lib/xlsx.full.min.js", () => typeof XLSX !== "undefined");
+
+      } catch (_) {
+
+        toast("Export library failed to load. Check your connection and try again.", "error");
+
+        return;
+
+      }
+
+    }
 
     if (typeof XLSX === "undefined") {
 
@@ -41840,6 +42048,10 @@ window.deleteStudent = deleteStudent;
 
 
         try {
+
+          if (!window.QRious) {
+            await window.ckLoadScript("/lms/lib/qrious.min.js", () => !!window.QRious);
+          }
 
           const qr = new window.QRious({
 

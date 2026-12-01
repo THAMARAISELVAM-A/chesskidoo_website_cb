@@ -202,45 +202,106 @@
      }
    };
 
+   // Arena / Arcade modules are heavy and only needed once the user opens
+   // those pages. Load them on demand instead of on every landing visit.
+   CK._loadScriptOnce = (src) => new Promise((resolve, reject) => {
+     const existing = document.querySelector(`script[data-ck-src="${src}"]`);
+     if (existing) {
+       if (existing.dataset.ckLoaded === '1') return resolve();
+       existing.addEventListener('load', resolve, { once: true });
+       existing.addEventListener('error', () => reject(new Error('Failed to load ' + src)), { once: true });
+       return;
+     }
+     const s = document.createElement('script');
+     s.type = 'module';
+     s.src = src;
+     s.dataset.ckSrc = src;
+     s.onload = () => { s.dataset.ckLoaded = '1'; resolve(); };
+     s.onerror = () => {
+       // Remove the failed tag so a retry can append a fresh one instead of
+       // attaching listeners to a script that will never fire again.
+       s.remove();
+       reject(new Error('Failed to load ' + src));
+     };
+     document.head.appendChild(s);
+   });
+
+   CK.loadArenaBundle = () => {
+     if (CK.arena) return Promise.resolve();
+     if (!CK._arenaBundlePromise) {
+       CK._arenaBundlePromise = CK._loadScriptOnce('assets/js/arena.js?v=20260728k')
+         .catch((err) => { CK._arenaBundlePromise = null; throw err; });
+     }
+     return CK._arenaBundlePromise;
+   };
+
+   CK.loadArcadeBundle = () => {
+     if (CK.arcade && typeof CK.arcade.startHextris === 'function') return Promise.resolve();
+     if (!CK._arcadeBundlePromise) {
+       // Sequential on purpose: arcade.js assigns CK.arcade, arcade-extra.js
+       // extends it. Loading them in parallel can execute the extension first,
+       // after which arcade.js overwrites CK.arcade and drops start2048/Hextris.
+       CK._arcadeBundlePromise = CK._loadScriptOnce('assets/js/arcade.js?v=20260728k')
+         .then(() => CK._loadScriptOnce('assets/js/arcade-extra.js?v=20260728k'))
+         .catch((err) => { CK._arcadeBundlePromise = null; throw err; });
+     }
+     return CK._arcadeBundlePromise;
+   };
+
+   CK.openArena = async () => {
+     CK.showPage('arena-page');
+     try {
+       await CK.loadArenaBundle();
+       if (CK.arena && CK.arena.init) CK.arena.init();
+     } catch (e) {
+       console.error('Main: Arena failed to load', e);
+       if (CK.showToast) CK.showToast('Could not load the Arena. Check your connection and try again.', 'error');
+       CK.showPage('landing-page');
+     }
+   };
+
+   CK.openArcade = async () => {
+     CK.showPage('more-games-page');
+     try {
+       await CK.loadArcadeBundle();
+     } catch (e) {
+       console.error('Main: Arcade failed to load', e);
+       if (CK.showToast) CK.showToast('Could not load the Arcade. Check your connection and try again.', 'error');
+       CK.showPage('landing-page');
+       return;
+     }
+     CK.initGameParticles();
+     if (CK.arcade && CK.arcade.renderScoreBadges) CK.arcade.renderScoreBadges();
+     // populate per-card best scores (covers all 10 mini-games)
+     const gameMap = {
+           puzzle:      'puzzle',
+           gm:          'gm',
+           memory:      'memory',
+           timing:      'timing',       // Knight's Star Catcher
+           opening:     'opening',      // Pawn Storm Dodge (legacy save key)
+           queenquest:  'queenquest',
+           quiz:        'quiz',
+           coordinates: 'coordinates',
+           recall:      'recall',
+           escape:      'escape',       // 10th game: King's Escape
+         };
+     const scores = JSON.parse(localStorage.getItem('ck_game_scores') || '{}');
+     Object.entries(gameMap).forEach(([key, id]) => {
+       const el = document.getElementById(`score-display-${key}`);
+       if (el) el.textContent = scores[id] || '-';
+     });
+   };
+
    CK.navigate = (section) => {
     // Route to arena page first (before landing section check)
     if (section === 'arena') {
-      CK.showPage('arena-page');
-      setTimeout(() => {
-        if (CK.arena) {
-          CK.arena.init();
-        } else {
-          console.error('Main: CK.arena is not defined!');
-        }
-      }, 100);
+      CK.openArena();
       return;
     }
 
     // Route to more games page
     if (section === 'more-games') {
-      CK.showPage('more-games-page');
-      setTimeout(() => {
-        CK.initGameParticles();
-        if (CK.arcade && CK.arcade.renderScoreBadges) CK.arcade.renderScoreBadges();
-        // populate per-card best scores (covers all 10 mini-games)
-        const gameMap = {
-          puzzle:      'puzzle',
-          gm:          'gm',
-          memory:      'memory',
-          timing:      'timing',       // Knight's Star Catcher
-          opening:     'opening',      // Pawn Storm Dodge (legacy save key)
-          queenquest:  'queenquest',
-          quiz:        'quiz',
-          coordinates: 'coordinates',
-          recall:      'recall',
-          escape:      'escape',       // 10th game: King's Escape
-        };
-        const scores = JSON.parse(localStorage.getItem('ck_game_scores') || '{}');
-        Object.entries(gameMap).forEach(([key, id]) => {
-          const el = document.getElementById(`score-display-${key}`);
-          if (el) el.textContent = scores[id] || '—';
-        });
-      }, 100);
+      CK.openArcade();
       return;
     }
 

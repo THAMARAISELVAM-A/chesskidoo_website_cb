@@ -2609,11 +2609,41 @@ L37 10 L33 12 L31 9 L26 14 C 20 18 16 22 16 28 C 16 30 17 32 19 33
     setTimeout(() => A.init(), 200);
   };
 
+  // Shared, idempotent jsPDF loader. certs.js uses the same script id so both
+  // features share one download instead of racing two copies.
+  A._loadJsPdf = () => new Promise((resolve) => {
+    if (window.jspdf && window.jspdf.jsPDF) return resolve(true);
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(!!(window.jspdf && window.jspdf.jsPDF)), 15000);
+    const existing = document.getElementById('jspdf-cdn');
+    if (existing) {
+      existing.addEventListener('load', () => finish(!!(window.jspdf && window.jspdf.jsPDF)), { once: true });
+      existing.addEventListener('error', () => finish(false), { once: true });
+      return;
+    }
+    const s = document.createElement('script');
+    s.id = 'jspdf-cdn';
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    s.onload = () => finish(!!(window.jspdf && window.jspdf.jsPDF));
+    s.onerror = () => finish(false);
+    document.head.appendChild(s);
+  });
+
   // Download certificate as PDF. Falls back to image download or print window
   // if HTML-to-Canvas or jsPDF aren't loaded.
   A.printCertificate = async () => {
     const card = document.getElementById('cert-card');
     if (!card) return;
+
+    // jsPDF is no longer loaded on every landing visit (364 KB). Start fetching
+    // it in parallel with the canvas capture; certs.js shares the same script id.
+    const pdfReady = A._loadJsPdf();
 
     // Player name is in .student-name (clean layout)
     const nameText = (card.querySelector('.student-name')?.textContent || 'Champion').trim();
@@ -2649,7 +2679,8 @@ L37 10 L33 12 L31 9 L26 14 C 20 18 16 22 16 28 C 16 30 17 32 19 33
         const imgData = canvas.toDataURL('image/jpeg', 0.92);
         const safeName = nameText.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Champion';
 
-        // Find jsPDF UMD module
+        // Find jsPDF UMD module (loader started before the canvas capture)
+        await pdfReady;
         const { jsPDF } = window.jspdf || {};
         if (!jsPDF) {
           CK.showToast('PDF library not ready. Downloading as Image instead…', 'warning');

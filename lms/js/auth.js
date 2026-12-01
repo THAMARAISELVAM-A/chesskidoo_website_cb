@@ -4,6 +4,29 @@
  * Includes full support for default Coach Portal password: "coach123"
  */
 
+// Keep login responsive even when Supabase Auth is slow or degraded. Without
+// this, a stalled /api/auth or GoTrue request can leave "Sign In" spinning for
+// minutes because fetch has no practical default timeout.
+const CK_AUTH_TIMEOUT_MS = 8000;
+const CK_LOOKUP_TIMEOUT_MS = 4000;
+
+function ckWithTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label || 'Request'} timed out after ${ms}ms`)),
+      ms,
+    );
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
+function ckIsTimeoutError(err) {
+  return /timed out|timeout|abort/i.test(String((err && err.message) || err || ''));
+}
+
 window.doLogin = async function () {
   const userEl = document.getElementById('li-user');
   const passEl = document.getElementById('li-pass');
@@ -30,15 +53,32 @@ window.doLogin = async function () {
 
   setBtnLoading(true);
   const telemetry = window.extractDeviceTelemetry ? window.extractDeviceTelemetry() : {};
+  let authBackendDown = false;
 
   try {
     // 1. Auth API - Primary Secure Authentication via Supabase Edge Function
     let edgeSuccess = false;
+
+    // Both the edge function and the client sign-in ultimately hit Supabase
+    // Auth. Start the direct sign-in now so a degraded Auth service costs one
+    // timeout instead of two, and the successful path reuses this session.
+    const supabaseAuthPromise = (window.supabaseClient && window.supabaseClient.auth)
+      ? ckWithTimeout(
+          window.supabaseClient.auth.signInWithPassword({
+            email: user.includes('@') ? user : `${user.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`,
+            password: pass
+          }),
+          CK_AUTH_TIMEOUT_MS,
+          'Supabase auth'
+        ).catch((err) => ({ data: null, error: err || new Error('Supabase auth failed') }))
+      : Promise.resolve({ data: null, error: null });
+
     try {
       const authRes = await window.apiCall('/api/auth', {
         method: 'POST',
         body: JSON.stringify({ action: 'login', username: user, password: pass }),
-        silent: true
+        silent: true,
+        timeoutMs: CK_AUTH_TIMEOUT_MS
       });
 
       if (authRes && authRes.ok) {
@@ -52,17 +92,9 @@ window.doLogin = async function () {
           window.role = displayRole;
 
           let sbJwt = data.token || null;
-          if (window.supabaseClient) {
-            try {
-              const email = user.includes('@') ? user : `${user.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`;
-              const { data: sbData } = await window.supabaseClient.auth.signInWithPassword({
-                email,
-                password: pass
-              }).catch(() => ({ data: null }));
-              if (sbData?.session?.access_token) {
-                sbJwt = sbData.session.access_token;
-              }
-            } catch (e) {}
+          const { data: sbData } = await supabaseAuthPromise;
+          if (sbData?.session?.access_token) {
+            sbJwt = sbData.session.access_token;
           }
 
           const authDataStr = JSON.stringify({
@@ -100,16 +132,16 @@ window.doLogin = async function () {
         }
       }
     } catch (edgeErr) {
+      if (ckIsTimeoutError(edgeErr)) authBackendDown = true;
       console.warn('[Auth] Edge Auth call failed, falling back to direct auth pipeline:', edgeErr);
     }
 
     // 2. Direct Supabase Auth (signInWithPassword)
     if (window.supabaseClient) {
       try {
-        const { data: sbData, error: sbErr } = await window.supabaseClient.auth.signInWithPassword({
-          email: user.includes('@') ? user : `${user.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`,
-          password: pass
-        }).catch(() => ({ data: null, error: null }));
+        const { data: sbData, error: sbErr } = await supabaseAuthPromise;
+
+        if (ckIsTimeoutError(sbErr)) authBackendDown = true;
 
         if (!sbErr && sbData && sbData.user) {
           const u = sbData.user;
@@ -161,13 +193,21 @@ window.doLogin = async function () {
         }
       } catch (e) {}
     }
-    if (coachesList.length === 0 && window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+    if (coachesList.length === 0 && !authBackendDown && window.supabaseClient && typeof window.supabaseClient.from === 'function') {
       try {
-        const { data: sbCoaches } = await window.supabaseClient.from('coaches').select('*').limit(50);
+        const { data: sbCoaches } = await ckWithTimeout(
+          window.supabaseClient.from('coaches').select('*').limit(50),
+          CK_LOOKUP_TIMEOUT_MS,
+          'Coach lookup'
+        );
         if (Array.isArray(sbCoaches) && sbCoaches.length > 0) {
           coachesList = sbCoaches;
         } else {
-          const { data: sbUsers } = await window.supabaseClient.from('users').select('*').ilike('role', '%coach%').limit(50);
+          const { data: sbUsers } = await ckWithTimeout(
+            window.supabaseClient.from('users').select('*').ilike('role', '%coach%').limit(50),
+            CK_LOOKUP_TIMEOUT_MS,
+            'Coach user lookup'
+          );
           if (Array.isArray(sbUsers) && sbUsers.length > 0) {
             coachesList = sbUsers;
           }
@@ -267,9 +307,13 @@ window.doLogin = async function () {
         if (Array.isArray(cache.students) && cache.students.length > 0) studentsList = cache.students;
       } catch (e) {}
     }
-    if (studentsList.length === 0 && window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+    if (studentsList.length === 0 && !authBackendDown && window.supabaseClient && typeof window.supabaseClient.from === 'function') {
       try {
-        const { data: sbStudents } = await window.supabaseClient.from('students').select('*').limit(200);
+        const { data: sbStudents } = await ckWithTimeout(
+          window.supabaseClient.from('students').select('*').limit(200),
+          CK_LOOKUP_TIMEOUT_MS,
+          'Student lookup'
+        );
         if (Array.isArray(sbStudents) && sbStudents.length > 0) {
           studentsList = sbStudents;
           window.allStudents = sbStudents;
@@ -365,12 +409,16 @@ window.doLogin = async function () {
       }
     }
 
-    errEl.textContent = 'Invalid credentials.';
+    errEl.textContent = authBackendDown
+      ? 'Authentication service is not responding. Please try again in a minute.'
+      : 'Invalid credentials.';
     errEl.style.display = 'block';
 
   } catch (e) {
     console.error('Login error:', e);
-    errEl.textContent = 'Connection error. Please try again.';
+    errEl.textContent = ckIsTimeoutError(e)
+      ? 'Authentication service is not responding. Please try again in a minute.'
+      : 'Connection error. Please try again.';
     errEl.style.display = 'block';
   } finally {
     setBtnLoading(false);
