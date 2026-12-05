@@ -595,8 +595,8 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     return;
   }
 
-  const targetYear = (year !== undefined && year !== null) ? year : (window.currentCalYear || new Date().getFullYear());
-  const targetMonth = (month !== undefined && month !== null) ? month : (window.currentCalMonth !== undefined ? window.currentCalMonth : new Date().getMonth());
+  const targetYear = (year !== undefined && year !== null) ? year : (window.currentCalYear || new Date().getUTCFullYear());
+  const targetMonth = (month !== undefined && month !== null) ? month : (window.currentCalMonth !== undefined ? window.currentCalMonth : new Date().getUTCMonth());
   window.currentCalYear = targetYear;
   window.currentCalMonth = targetMonth;
 
@@ -650,7 +650,7 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     const notesParsed = record ? window.parseAttendanceNotes(record.notes || record.note || '') : null;
 
     if (!record) {
-      const dayOfWeek = new Date(dStr).getDay();
+      const dayOfWeek = new Date(dStr + "T00:00:00Z").getUTCDay();
       const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const dayName = dayNames[dayOfWeek];
 
@@ -757,8 +757,8 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
 
 window.changeAttendanceCalendarMonth = function(studentId, delta, resetToToday) {
   if (resetToToday) {
-    window.currentCalYear = new Date().getFullYear();
-    window.currentCalMonth = new Date().getMonth();
+    window.currentCalYear = new Date().getUTCFullYear();
+    window.currentCalMonth = new Date().getUTCMonth();
   } else {
     window.currentCalMonth += delta;
     if (window.currentCalMonth < 0) {
@@ -799,7 +799,7 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
   let status = att ? att.status : 'No record';
 
   if (!att) {
-    const dayOfWeek = new Date(dateStr).getDay();
+    const dayOfWeek = new Date(dateStr + "T00:00:00Z").getUTCDay();
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const dayName = dayNames[dayOfWeek];
 

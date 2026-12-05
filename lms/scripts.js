@@ -9395,13 +9395,11 @@
 
     const now = new Date();
 
-    const day = now.getDay();
+    const day = now.getUTCDay();
 
-    const dayName = now
+    const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 
-      .toLocaleDateString("en-US", { weekday: "long" })
-
-      .toUpperCase();
+    const dayName = dayNames[day];
 
     const shortDay = dayName.slice(0, 3);
 
