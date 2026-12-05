@@ -2752,17 +2752,24 @@
 
       if (attStatsEl) {
 
-        const present = cells.filter((c) => c.status === "present").length;
+        const present = cells.filter((c) => (c.status || "").toLowerCase() === "present").length;
 
-        const absent = cells.filter((c) => c.status === "absent").length;
+        const absent = cells.filter((c) => (c.status || "").toLowerCase() === "absent").length;
 
-        const classDays = present + absent;
+        const late = cells.filter((c) => (c.status || "").toLowerCase() === "late").length;
 
-        const rate = classDays ? Math.round((present / classDays) * 100) : null;
+        const excused = cells.filter((c) => (c.status || "").toLowerCase() === "excused").length;
+
+        const classDays = present + absent + late + excused;
+
+        const rate = classDays ? Math.round((present / classDays) * 100) : 0;
 
         const marked = myAtt
 
-          .filter((a) => a.status === "present" || a.status === "absent")
+          .filter((a) => {
+            const st = (a.status || "").toLowerCase();
+            return st === "present" || st === "absent" || st === "late" || st === "excused";
+          })
 
           .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
@@ -9450,6 +9457,40 @@
     return hasDayMatch;
 
   }
+
+  function getAttendanceStats(studentOrId, fromDate = null, toDate = null) {
+    const s = _resolveStudent(studentOrId);
+    const sid = s ? String(s.id) : String(studentOrId || '');
+    const records = (window.allAttendance || []).filter((a) => {
+      const rid = String(a.student_id || a.studentId || '');
+      if (rid !== sid) return false;
+      if (!a.date) return false;
+      if (fromDate && String(a.date) < String(fromDate)) return false;
+      if (toDate && String(a.date) > String(toDate)) return false;
+      return true;
+    });
+
+    let present = 0, absent = 0, late = 0, excused = 0, pending = 0;
+    records.forEach((r) => {
+      const st = String(r.status || '').toLowerCase();
+      if (st === 'present') present++;
+      else if (st === 'absent') absent++;
+      else if (st === 'late') late++;
+      else if (st === 'excused') excused++;
+      else pending++;
+    });
+
+    const total = present + absent + late + excused;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+    return { present, absent, late, excused, pending, total, rate, records };
+  }
+
+  window.getAttendanceStats = getAttendanceStats;
+
+  window.getAttendanceRate = function (studentOrId, fromDate, toDate) {
+    return getAttendanceStats(studentOrId, fromDate, toDate).rate;
+  };
 
   const DEFAULT_MONTHLY_FEE = 1500; // Configurable default for display
 
@@ -38297,15 +38338,16 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
 
 
-    const present = allAttendance.filter((a) => a.status === "present").length;
+    const present = allAttendance.filter((a) => (a.status || "").toLowerCase() === "present").length;
 
     const totalAtt = allAttendance.filter(
-
-      (a) => a.status === "present" || a.status === "absent",
-
+      (a) => {
+        const st = (a.status || "").toLowerCase();
+        return st === "present" || st === "absent" || st === "late" || st === "excused";
+      },
     ).length;
 
-    const attRate = totalAtt > 0 ? Math.round((present / totalAtt) * 100) : 100;
+    const attRate = totalAtt > 0 ? Math.round((present / totalAtt) * 100) : 0;
 
 
 

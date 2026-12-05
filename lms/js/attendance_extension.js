@@ -828,16 +828,12 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
         if (h.target_type === 'all') return true;
         return false;
       });
-      if (hwOnDay.length > 0) {
-        status = 'present';
-      } else {
         const todayStr = new Date().toISOString().split('T')[0];
         if (dateStr < todayStr) {
           status = 'pending';
         } else {
           status = '';
         }
-      }
     }
   }
 
