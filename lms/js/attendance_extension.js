@@ -65,7 +65,6 @@ window.renderMonthlyMatrix = function() {
 };
 
 window.toggleCellAttendance = async function(studentId, date, currentStatus) {
-   // Cycle: empty -> present -> absent -> late -> excused -> empty
    const statusCycle = ['', 'present', 'absent', 'late', 'excused'];
    let newStatus = '';
    if (!currentStatus) newStatus = 'present';
@@ -73,52 +72,43 @@ window.toggleCellAttendance = async function(studentId, date, currentStatus) {
      const currentIndex = statusCycle.indexOf(currentStatus);
      newStatus = currentIndex < statusCycle.length - 1 ? statusCycle[currentIndex + 1] : '';
    }
-  
-  // Optimistic UI update in local state
-  const existingIndex = allAttendance.findIndex(a => String(a.student_id) === String(studentId) && a.date === date);
-  if (newStatus === '') {
-    if (existingIndex > -1) {
-      allAttendance.splice(existingIndex, 1); // remove
-    }
-  } else {
-    if (existingIndex > -1) {
-      allAttendance[existingIndex].status = newStatus;
-    } else {
-      allAttendance.push({ student_id: studentId, date: date, status: newStatus, notes: '' });
-    }
-}
-   
-   // Re-render
+
+   const existingIndex = allAttendance.findIndex(a => String(a.student_id) === String(studentId) && a.date === date);
+   const existingRecord = existingIndex > -1 ? allAttendance[existingIndex] : null;
+   const existingNotes = existingRecord ? String(existingRecord.notes || '') : '';
+
+   if (newStatus === '') {
+     if (existingIndex > -1) {
+       allAttendance[existingIndex] = { ...existingRecord, status: '', notes: existingNotes };
+     }
+   } else {
+     if (existingIndex > -1) {
+       allAttendance[existingIndex].status = newStatus;
+     } else {
+       allAttendance.push({ student_id: studentId, date: date, status: newStatus, notes: '' });
+     }
+   }
+
    if (typeof window.renderMonthlyMatrix === 'function') window.renderMonthlyMatrix();
    if (typeof window.renderChildAttendance === 'function') window.renderChildAttendance();
 
-   // LocalStorage persistence
    try {
      localStorage.setItem('ck_attendance_records', JSON.stringify(window.allAttendance || allAttendance || []));
    } catch (_) {}
-  
-   // API / Supabase Call in background
-   if (newStatus !== '') {
-     const payload = [{ student_id: studentId, date: date, status: newStatus, notes: '' }];
-     apiCall('/api/attendance', { method: 'POST', body: JSON.stringify(payload) })
-       .catch(async () => {
-         if (window.supabaseClient) {
-           await window.supabaseClient.from('attendance').upsert(payload).catch(() => {});
-         }
-       });
-   } else {
-     // Delete the attendance record when status is cleared
-     apiCall(`/api/attendance?student_id=${encodeURIComponent(studentId)}&date=${encodeURIComponent(date)}`, { method: 'DELETE' })
-       .catch(async () => {
-         if (window.supabaseClient) {
-           await window.supabaseClient.from('attendance')
-             .delete()
-             .eq('student_id', studentId)
-             .eq('date', date)
-             .catch(() => {});
-         }
-       });
-   }
+
+   const payload = [{
+     student_id: studentId,
+     date: date,
+     status: newStatus,
+     notes: existingNotes
+   }];
+
+   apiCall('/api/attendance', { method: 'POST', body: JSON.stringify(payload) })
+     .catch(async () => {
+       if (window.supabaseClient) {
+         await window.supabaseClient.from('attendance').upsert(payload).catch(() => {});
+       }
+     });
  };
 
 // --- MASTER SCHEDULE MATRIX (100% DYNAMIC) ---
