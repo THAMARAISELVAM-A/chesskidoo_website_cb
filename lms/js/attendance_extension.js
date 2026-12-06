@@ -616,7 +616,7 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     return true;
   });
 
-  const firstDay = new Date(targetYear, targetMonth, 1).getDay(); // 0 is Sun
+  const firstDay = new Date(Date.UTC(targetYear, targetMonth, 1)).getUTCDay();
   const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
 
   const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -697,11 +697,12 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     if (notesParsed && notesParsed.topic && notesParsed.topic !== 'Chess Training') {
       topicBadge = `<div style="font-size:10px;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;" title="${window.escapeHtml ? window.escapeHtml(notesParsed.topic) : notesParsed.topic}">📚 ${window.escapeHtml ? window.escapeHtml(notesParsed.topic) : notesParsed.topic}</div>`;
     }
-    if (hwOnDate.length > 0) {
+    if (hwOnDate.length > 0 && status === 'present') {
       topicBadge += `<div style="font-size:10px;color:var(--emerald);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;" title="${hwOnDate.map(h => h.title).join(', ')}">📝 HW: ${window.escapeHtml ? window.escapeHtml(hwOnDate[0].title) : hwOnDate[0].title}</div>`;
     }
 
-    const clickAction = `window.openAttendanceDayDetail('${s.id}', '${dStr}')`;
+    const jsEsc = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"');
+    const clickAction = `window.openAttendanceDayDetail('${jsEsc(s.id)}', '${jsEsc(dStr)}')`;
 
     daysHtml += `
       <div class="cal-day-cell ${cellClass}" onclick="${clickAction}" style="${badgeStyle} border-radius:8px; padding:8px 4px; height:85px; display:flex; flex-direction:column; justify-content:space-between; text-align:center; cursor:pointer; transition:transform 0.15s, box-shadow 0.15s; position:relative;">
