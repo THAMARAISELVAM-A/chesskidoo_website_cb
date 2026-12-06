@@ -807,17 +807,6 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
     });
 
     if (hasStudentDay || hasBatchClass) {
-      const hwOnDay = (window.allHomework || []).filter(h => {
-        const hDate = (h.due_date || h.created_at || '').slice(0, 10);
-        if (hDate !== dateStr) return false;
-        if (typeof window.assignmentAppliesToStudent === 'function') {
-          return window.assignmentAppliesToStudent(h, String(s.id), window.allStudents || []);
-        }
-        if (h.student_id && String(h.student_id) === String(s.id)) return true;
-        if (h.batch_id && s.batch_id && String(h.batch_id) === String(s.batch_id)) return true;
-        if (h.target_type === 'all') return true;
-        return false;
-      });
         const todayStr = new Date().toISOString().split('T')[0];
         if (dateStr < todayStr) {
           status = 'pending';
@@ -851,7 +840,7 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
           <div style="font-size:13px;color:var(--ivory);">${(parsed && parsed.duration) ? parsed.duration : 'One Hour'} &bull; ${(parsed && parsed.subject) ? parsed.subject : 'Chess (Core)'}</div>
         </div>
 
-        ${hw.length > 0 ? `
+        ${hw.length > 0 && status === 'present' ? `
           <div style="margin-bottom:14px;padding:12px;border-radius:8px;background:rgba(232,168,48,0.08);border:1px solid var(--gold);">
             <div style="font-size:12px;color:var(--gold);font-weight:700;margin-bottom:4px;">📝 Homework Assigned</div>
             ${hw.map(h => `<div style="font-size:13px;color:var(--ivory);margin-bottom:4px;">&bull; <strong>${window.escapeHtml(h.title)}</strong>: ${window.escapeHtml(h.description || '')}</div>`).join('')}
