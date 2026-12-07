@@ -278,8 +278,12 @@ const dueCfg = window.getStudentDueConfig(s, coach ? (coach.name || '') : '', ta
 
        const studentLines = [];
        studentData.forEach(({ student: s, status, dueDay }) => {
-         // Due and Overdue both show as ARREARS
-         const label = (status === 'Due' || status === 'Overdue') ? `${EMOJI.siren} ARREARS` : `${EMOJI.pending} PENDING`;
+         // Canonical arrears: "ARREARS" only when PRIOR months are unpaid;
+         // a current-cycle-only overdue is "PENDING".
+         const _arr = (typeof window.computeStudentArrears === 'function')
+           ? window.computeStudentArrears(s, targetMonth, targetYear)
+           : null;
+         const label = (_arr && _arr.count > 0) ? `${EMOJI.siren} ARREARS` : `${EMOJI.pending} PENDING`;
          const sName = cleanText(getName(s).toUpperCase());
          const dueDateStr = `${getOrdinal(dueDay)} ${today.toLocaleDateString('en-IN', { month: 'long' })} ${targetYear}`;
          studentLines.push(`${EMOJI.alert} ${sName} — ${label} (Due: ${dueDateStr})`);

@@ -7343,17 +7343,14 @@
 
       ({ student: s, status, dueDay }) => {
 
-        let label;
-
-        if (status === "Overdue" || status === "Due") {
-
-          label = `${EMOJI.siren} ARREARS`;
-
-        } else {
-
-          label = `${EMOJI.pending} PENDING`;
-
-        }
+        // Canonical arrears: "ARREARS" only when PRIOR months are unpaid;
+        // a current-cycle-only overdue is "PENDING".
+        const _arr = typeof computeStudentArrears === "function"
+          ? computeStudentArrears(s, targetMonth, targetYear)
+          : null;
+        const label = (_arr && _arr.count > 0)
+          ? `${EMOJI.siren} ARREARS`
+          : `${EMOJI.pending} PENDING`;
 
         const sName = cleanText(getStudentName(s).toUpperCase());
 
@@ -7661,61 +7658,23 @@
 
       // Audit-based debt calculation
 
-      const enrollDateStr = getStudentDate(s);
-
-      const baseline = new Date(Date.UTC(2026, 0, 1));
-
-      const enrollDate = enrollDateStr ? new Date(enrollDateStr) : baseline;
-
-      const effectiveEnroll = (function () {
-
-        var _a =
-
-          window.getBillingAnchor && window.getBillingAnchor(s, baseline);
-
-        return _a
-
-          ? new Date(Date.UTC(_a.year, _a.month, 1))
-
-          : enrollDate < baseline
-
-            ? baseline
-
-            : enrollDate;
-
-      })();
-
-      const monthsReq =
-
-        (targetYear - effectiveEnroll.getUTCFullYear()) * 12 +
-
-        (targetMonth - effectiveEnroll.getUTCMonth()) +
-
-        1;
+      // Debt is derived from the canonical arrears engine below. The old
+      // month-count math and payment_date-only ledger were removed here: they
+      // ignored applied_month, the July-2026 floor and inactive/skipped months,
+      // which is exactly why reminders disagreed with the rest of the app.
+      // (per-payment ledger intentionally not used — see canonical engine)
 
 
 
-      const sid = String(s.id).toLowerCase();
-
-      const paidMonthsSet = new Set();
-
-      (allPayments || []).forEach((p) => {
-
-        if (String(p.student_id).toLowerCase() === sid && p.status === "paid") {
-
-          const pDate = new Date(p.payment_date || p.created_at);
-
-          const mKey = `${pDate.getUTCFullYear()}-${pDate.getUTCMonth()}`;
-
-          paidMonthsSet.add(mKey);
-
-        }
-
-      });
-
-
-
-      let totalDebt = Math.max(0, fee * monthsReq - fee * paidMonthsSet.size);
+      // Canonical arrears: past billable months still unpaid (July floor,
+      // late-join grace, inactive/skipped and applied_month aware) plus this
+      // month when it is still owed. Never derive debt from payment_date alone.
+      const _arrears = typeof window.computeStudentArrears === "function"
+        ? window.computeStudentArrears(s, targetMonth, targetYear)
+        : { totalDue: 0, count: 0 };
+      const _curStatus = getStudentPaymentStatus(s, targetMonth, targetYear);
+      const _curOwes = _curStatus === "Due" || _curStatus === "Overdue" || _curStatus === "Pending";
+      let totalDebt = _arrears.totalDue + (_curOwes ? fee : 0);
 
 
 
@@ -7725,7 +7684,9 @@
 
       const dueCfg = getStudentDueConfig(s, coachName, targetMonth, targetYear);
 
-      if (dueCfg.feeOverride !== null) {
+      // A month-specific fee override only replaces the CURRENT month quote;
+      // it must never wipe out accumulated historical arrears.
+      if (_arrears.count === 0 && dueCfg.feeOverride !== null && dueCfg.feeOverride > 0) {
 
         totalDebt = dueCfg.feeOverride;
 
@@ -7759,11 +7720,8 @@
 
       const isDueOrOverdue = payStatus === "Due" || payStatus === "Overdue";
 
-      if (totalDebt <= 0) {
-
-        totalDebt = fee || 1500;
-
-      }
+      // Never invent a fee for a fully-settled account.
+      if (totalDebt < 0) totalDebt = 0;
 
 
 
@@ -9987,6 +9945,71 @@
     const cycleEndLocal = new Date(targetYear, targetMonth + 1, 0, 23, 59, 59, 999);
     return now > cycleEndLocal ? "Overdue" : "Due";
   }
+
+  // ── CANONICAL HISTORICAL ARREARS (single source of truth) ──────────────
+  // "How many billable months BEFORE the as-of month are still unpaid?"
+  //
+  // Every surface that talks about arrears (financial report/PDF/PPT, fee
+  // reminders, coach audit, AI insights) MUST answer through this function so
+  // they can never disagree. It is derived entirely from the per-month engine,
+  // which already encodes the academy rules:
+  //   • pre-July-2026 months are never billed (the billing floor),
+  //   • the late-join grace anchor is respected (join on/after the 26th bills
+  //     from the following month),
+  //   • Inactive / Skipped / Not Enrolled months bill ₹0 and are not arrears,
+  //   • a month is settled only by a tuition payment BOOKED to it
+  //     (applied_month first, else payment_date) — an advance for a later
+  //     month can never clear an older unpaid month.
+  //
+  // Returns months STRICTLY BEFORE (asOfYear, asOfMonth). The as-of month is
+  // the "current pending" figure and is reported separately by the caller.
+  function computeStudentArrears(studentOrId, asOfMonth, asOfYear) {
+    const s = _resolveStudent(studentOrId);
+    const out = { months: [], totalDue: 0, count: 0 };
+    if (!s) return out;
+
+    const now = new Date();
+    const endY = Number.isFinite(asOfYear) ? asOfYear : now.getFullYear();
+    const endM = Number.isFinite(asOfMonth) ? asOfMonth : now.getMonth();
+    const fee = getStudentMonthlyFee(s) || 0;
+    const anchor = getBillingAnchor(s, new Date(Date.UTC(2026, 0, 1)));
+
+    let y = anchor.year;
+    let m = anchor.month;
+    let guard = 0;
+    while (guard++ < 240) {
+      if (y > endY || (y === endY && m >= endM)) break;
+      const status = getStudentPaymentStatus(s, m, y);
+      // Only money actually owed for a PRIOR month is arrears. A month whose
+      // due date has not arrived yet ("Pending" this cycle / in a future
+      // report month) is not arrears. Paid / Skipped / No Fee Required / Not
+      // Enrolled are never money owed.
+      const isPastRealMonth =
+        y < now.getFullYear() || (y === now.getFullYear() && m < now.getMonth());
+      if (
+        status === "Due" ||
+        status === "Overdue" ||
+        (status === "Pending" && isPastRealMonth)
+      ) {
+        out.months.push({
+          year: y,
+          month: m,
+          key: `${y}-${String(m + 1).padStart(2, "0")}`,
+          status,
+          fee,
+        });
+        out.totalDue += fee;
+        out.count += 1;
+      }
+      m += 1;
+      if (m > 11) {
+        m = 0;
+        y += 1;
+      }
+    }
+    return out;
+  }
+  window.computeStudentArrears = computeStudentArrears;
 
   // ── COUNTRY PHONE VALIDATION ──
 
