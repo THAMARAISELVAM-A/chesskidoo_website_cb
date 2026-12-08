@@ -918,10 +918,41 @@
             </div>
            <p style="color:var(--ivory-dim); font-size: 14px; max-width: 720px; line-height: 1.6; margin-bottom: 6px;">
              Assign chess homework to an individual student, a batch, or all active students. Parents see only the homework that applies to their child.
-           </p>
-         </div>
+            </p>
+          </div>
 
-         <div class="coach-section-block">
+          <!-- Homework Count Overview -->
+          <div class="coach-section-block" style="margin-bottom: 24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+              <div>
+                <h3 style="color:var(--gold); margin:0 0 6px 0; font-family:var(--font-head); font-size:18px;">Homework Count Overview</h3>
+                <p style="margin:0; color:var(--ivory-dim); font-size:12px;">Quick snapshot of homework assignments by status.</p>
+              </div>
+              <button class="btn btn-gold btn-sm" onclick="openHomeworkCountModal()">
+                <span class="ico">🔍</span> Filter by Coach & Date
+              </button>
+            </div>
+            <div id="homework-count-stats" style="display:flex; gap:16px; flex-wrap:wrap;">
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Total Assignments</div>
+                <div id="hw-count-total" style="font-size:32px; font-weight:800; color:var(--ivory);">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Active</div>
+                <div id="hw-count-active" style="font-size:32px; font-weight:800; color:#2ecc71;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Completed</div>
+                <div id="hw-count-completed" style="font-size:32px; font-weight:800; color:#4ade80;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Archived</div>
+                <div id="hw-count-archived" style="font-size:32px; font-weight:800; color:#64748b;">0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="coach-section-block">
           <div class="tabs-nav" style="margin-bottom: 24px;">
             <button class="tab-link active" onclick="switchHomeworkTab('hw-assign')" id="btn-hw-assign">Assign & Review</button>
             <button class="tab-link" onclick="switchHomeworkTab('hw-submissions')" id="btn-hw-submissions">Submissions</button>
@@ -1029,10 +1060,41 @@
               </div>
               <div id="homework-batch-preview-list" class="resource-grid">
                 <div class="loading-state"><span class="spinner"></span> Select a batch to preview homework</div>
+           </div>
+          </div>
+
+          <!-- Homework Count Overview -->
+          <div class="coach-section-block" style="margin-bottom: 24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+              <div>
+                <h3 style="color:var(--gold); margin:0 0 6px 0; font-family:var(--font-head); font-size:18px;">Homework Count Overview</h3>
+                <p style="margin:0; color:var(--ivory-dim); font-size:12px;">Quick snapshot of homework assignments by status.</p>
+              </div>
+              <button class="btn btn-gold btn-sm" onclick="openHomeworkCountModal()">
+                <span class="ico">🔍</span> Filter by Coach & Date
+              </button>
+            </div>
+            <div id="homework-count-stats" style="display:flex; gap:16px; flex-wrap:wrap;">
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Total Assignments</div>
+                <div id="hw-count-total" style="font-size:32px; font-weight:800; color:var(--ivory);">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Active</div>
+                <div id="hw-count-active" style="font-size:32px; font-weight:800; color:#2ecc71;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Completed</div>
+                <div id="hw-count-completed" style="font-size:32px; font-weight:800; color:#4ade80;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Archived</div>
+                <div id="hw-count-archived" style="font-size:32px; font-weight:800; color:#64748b;">0</div>
               </div>
             </div>
+          </div>
 
-            <div class="coach-section-block">
+          <div class="coach-section-block">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
                   <h3 style="color:var(--gold); margin:0 0 4px 0; font-family:var(--font-head); font-size:18px;">Student Topic Progress</h3>
@@ -1049,6 +1111,37 @@
                 <div class="empty-state"><span class="empty-icon">👤</span><p>Select a student to view progress.</p></div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Homework Count Filter Modal -->
+    <div id="homework-count-modal" style="display:none; position:fixed; z-index:10000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px);">
+      <div style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:var(--surface); border:1px solid var(--border); border-radius:12px; width:90%; max-width:560px; max-height:90vh; overflow-y:auto; box-shadow:var(--shadow-amber); padding:24px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+          <h3 style="margin:0; color:var(--gold); font-family:var(--font-head);">📊 Homework Count by Coach & Date</h3>
+          <button class="btn btn-outline btn-sm" onclick="closeHomeworkCountModal()" style="padding:6px 12px; font-size:14px;">✕ Close</button>
+        </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px;">
+          <div style="flex:1; min-width:220px; display:flex; flex-direction:column; gap:6px;">
+            <label style="font-size:12px; color:var(--ivory-dim); font-weight:600;">Select Coach</label>
+            <select id="homework-count-coach-filter" class="input-field" style="min-width:220px;">
+              <option value="">All Coaches</option>
+            </select>
+          </div>
+          <div style="flex:1; min-width:220px; display:flex; flex-direction:column; gap:6px;">
+            <label style="font-size:12px; color:var(--ivory-dim); font-weight:600;">Select Date</label>
+            <input type="date" id="homework-count-date-filter" class="input-field">
+          </div>
+          <button class="btn btn-gold btn-sm" onclick="renderHomeworkCountByFilter()" style="align-self:flex-end; padding:8px 20px;">
+            <span class="ico">🔍</span> Show Count
+          </button>
+        </div>
+        <div id="homework-count-result" style="padding:16px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; min-height:140px;">
+          <div style="text-align:center; padding:30px 10px;">
+            <span class="empty-icon" style="font-size:32px; display:block; margin-bottom:8px;">📭</span>
+            <p style="color:var(--ivory-dim); font-size:13px; margin:0;">Select a coach and/or date, then click "Show Count".</p>
           </div>
         </div>
       </div>
