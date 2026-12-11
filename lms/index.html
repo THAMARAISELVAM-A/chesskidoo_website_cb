@@ -215,6 +215,18 @@
        <span class="ico">🧾</span> Invoice Generator <span style="margin-left:auto; font-size:10px; opacity:.5;">↗</span>
      </a>
 
+     <a class="nav-item admin-only" id="nav-payroll-management"
+        href="https://coach-salary-calculator.vercel.app/" target="_blank" rel="noopener noreferrer"
+        style="text-decoration:none; color:inherit;">
+       <span class="ico">💰</span> Payroll Management <span style="margin-left:auto; font-size:10px; opacity:.5;">↗</span>
+     </a>
+
+     <a class="nav-item admin-only coach-accessible" id="nav-whatsapp"
+        href="https://wa-akg.aikeigroup.net/dashboard/" target="_blank" rel="noopener noreferrer"
+        style="text-decoration:none; color:inherit;">
+       <span class="ico">💬</span> WhatsApp <span style="margin-left:auto; font-size:10px; opacity:.5;">↗</span>
+     </a>
+
     <div class="nav-item admin-only" id="nav-bills" onclick="setPage('bills')"><span class="ico">💳</span> Payments</div>
     <div class="nav-item admin-only" id="nav-exp" onclick="setPage('exp')"><span class="ico">💸</span> Expenditures</div>
     <div class="nav-item admin-only" id="nav-access" onclick="setPage('access')"><span class="ico">🔐</span> Access Control</div>
@@ -567,7 +579,6 @@
 
 <div class="dash-grid" style="margin-bottom:14px">
          <div class="card card-clickable" onclick="setPage('stud')"><div class="stat-label">Total Students</div><div class="stat-value" id="s-total">—</div></div>
-         <div class="card"><div class="stat-label">Avg Academy ELO</div><div class="stat-value" id="s-elo">—</div></div>
          <div class="card card-clickable" onclick="setPage('coach-mgmt')"><div class="stat-label">Active Coaches</div><div class="stat-value" id="s-coaches">—</div></div>
        </div>
 <div class="dash-grid" style="margin-bottom:14px">
@@ -684,8 +695,8 @@
                  </select>
 
                  <select id="f-enroll-status" onchange="renderStudents()" style="flex:1; min-width:130px; padding:8px 10px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:6px; font-size:13px;">
-                   <option value="">Enroll Status (All)</option>
-                   <option value="active">Enrolled & Attending</option>
+                    <option value="">Enroll Status (All)</option>
+                    <option value="active" selected>Enrolled & Attending</option>
                    <option value="pending">Pending</option>
                    <option value="unpaid">Unpaid</option>
                    <option value="inactive">Inactive</option>
@@ -3752,7 +3763,7 @@
       <div class="form-group">
         <label>Enrollment Status</label>
         <select id="m-status">
-          <option value="active">Active</option>
+          <option value="active" selected>Enrolled and Attending</option>
           <option value="pending">Pending</option>
           <option value="upcoming">Upcoming</option>
           <option value="waitlist">Waiting List</option>
@@ -3926,7 +3937,7 @@
       <div class="form-group">
         <label>Enrollment Status</label>
         <select id="e-enroll-status">
-          <option value="active">Active</option>
+          <option value="active">Enrolled and Attending</option>
           <option value="pending">Pending</option>
           <option value="upcoming">Upcoming</option>
           <option value="waitlist">Waiting List</option>
@@ -4825,7 +4836,7 @@
     <div class="modal-grid">
       <div class="form-group">
         <label>Payment Date</label>
-        <input type="date" id="mp-date">
+        <input type="date" id="mp-date" onchange="onMarkPaidDateChange(this.value)">
       </div>
       <div class="form-group">
         <label>Payment Time</label>

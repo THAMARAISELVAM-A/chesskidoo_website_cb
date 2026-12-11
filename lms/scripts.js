@@ -4848,7 +4848,7 @@
       return paidPayments.find((p) => {
         if (p.applied_month && typeof normalizeMonth === "function") return normalizeMonth(p.applied_month) === key;
         const pd = new Date(p.payment_date || p.created_at);
-        return !isNaN(pd.getTime()) && pd.getFullYear() === y && pd.getMonth() === m;
+        return !isNaN(pd.getTime()) && pd.getUTCFullYear() === y && pd.getUTCMonth() === m;
       }) || null;
     };
 
@@ -7034,7 +7034,7 @@
 
       ? window.getPaymentPayeeText()
 
-      : "8300491662 (Ranjith)";
+      : "9025846663 (Ranjith)";
 
     if (isDueOrOverdue) {
 
@@ -7726,15 +7726,35 @@
 
       (allPayments || []).forEach((p) => {
 
-        if (String(p.student_id).toLowerCase() === sid && p.status === "paid") {
+        if (!p) return;
 
-          const pDate = new Date(p.payment_date || p.created_at);
+        const pst = String(p.status || "").toLowerCase();
 
-          const mKey = `${pDate.getUTCFullYear()}-${pDate.getUTCMonth()}`;
+        if (pst !== "paid" && pst !== "completed") return;
 
-          paidMonthsSet.add(mKey);
+        if (!isTuitionPayment(p)) return;
+
+        if (String(p.student_id || "").trim().toLowerCase() !== sid) return;
+
+        let mKey = null;
+
+        if (p.applied_month) {
+
+          mKey = normalizeMonth(p.applied_month);
 
         }
+
+        if (!mKey) {
+
+          const pd = new Date(p.payment_date || p.created_at);
+
+          if (isNaN(pd.getTime())) return;
+
+          mKey = `${pd.getUTCFullYear()}-${String(pd.getUTCMonth() + 1).padStart(2, "0")}`;
+
+        }
+
+        paidMonthsSet.add(mKey);
 
       });
 
@@ -7755,7 +7775,6 @@
         totalDebt = dueCfg.feeOverride;
 
       }
-
 
 
       const getOrdinal = (n) => {
@@ -7783,14 +7802,6 @@
       const payStatus = getStudentPaymentStatus(s);
 
       const isDueOrOverdue = payStatus === "Due" || payStatus === "Overdue";
-
-      if (totalDebt <= 0) {
-
-        totalDebt = fee || 1500;
-
-      }
-
-
 
       const msg = buildFeeMessage(
 
@@ -14142,6 +14153,31 @@
 
   let loadAllDataPromise = null;
 
+  // Coalescing state for reload requests. A single user action used to fire a
+  // full 10-endpoint refetch, and rapid consecutive actions stacked multiple
+  // reloads on top of each other (each forceRefresh awaited the in-flight load
+  // and then started a SECOND full refetch). These flags collapse that into at
+  // most ONE follow-up reload: requests that arrive while a load is running set
+  // pendingForceRefresh and piggyback on the in-flight promise; the follow-up is
+  // debounced so a burst of actions produces a single extra reload.
+  let pendingForceRefresh = false;
+
+  let followUpRefreshTimer = null;
+
+  const FOLLOW_UP_REFRESH_DEBOUNCE_MS = 800;
+
+  // If one or more forceRefresh requests arrived while a load was running,
+  // fire exactly ONE debounced follow-up reload instead of one-per-request.
+  function _scheduleFollowUpRefresh() {
+    if (!pendingForceRefresh) return;
+    pendingForceRefresh = false;
+    if (followUpRefreshTimer) clearTimeout(followUpRefreshTimer);
+    followUpRefreshTimer = setTimeout(() => {
+      followUpRefreshTimer = null;
+      loadAllData(true).catch(() => {});
+    }, FOLLOW_UP_REFRESH_DEBOUNCE_MS);
+  }
+
   // Fire a staggered cache-warming GET for each linked Lichess account.
 
   // The lichess-sync edge function self-heals on cache misses (background
@@ -14225,9 +14261,13 @@
 
       if (!forceRefresh) return loadAllDataPromise || Promise.resolve();
 
-      try { await loadAllDataPromise; } catch (_) {}
+      // A refresh was requested while one is already running. Do NOT await and
+      // then start a second full refetch (the old stacking behaviour). Remember
+      // the request and piggyback on the in-flight promise; a single coalesced
+      // follow-up reload is scheduled when the current load finishes.
+      pendingForceRefresh = true;
 
-      if (isLoadingData) return loadAllDataPromise || Promise.resolve();
+      return loadAllDataPromise || Promise.resolve();
 
     }
 
@@ -15204,6 +15244,10 @@ syncCoachDropdowns();
 
         isLoadingData = false;
 
+        // Coalesced follow-up: if refresh requests arrived during this load,
+        // fire a single debounced reload instead of stacking one per request.
+        _scheduleFollowUpRefresh();
+
         // Homework is a heavy endpoint (~8 s) and is not needed to paint the
         // dashboard, registry or finance views. Load it AFTER the core sync so
         // login/dashboard render immediately; the homework page re-renders when
@@ -15227,6 +15271,9 @@ syncCoachDropdowns();
         setLoading("data", false);
 
         isLoadingData = false;
+
+        // Coalesced follow-up even on failure, so a queued refresh still runs.
+        _scheduleFollowUpRefresh();
 
         toast("Database sync failed. Check connection.", "error");
 
@@ -17922,35 +17969,43 @@ setTimeout(function () {
 
     if (!s || !allPayments) return 0;
 
-    const sid = String(s.id || "")
+    const sid = String(s.id || "").trim().toLowerCase();
 
-      .trim()
-
-      .toLowerCase();
+    if (!sid) return 0;
 
     const months = new Set();
 
     allPayments.forEach((p) => {
 
-      if (
+      if (!p) return;
 
-        p.status === "paid" &&
+      const st = String(p.status || "").toLowerCase();
 
-        String(p.student_id || "")
+      if (st !== "paid" && st !== "completed") return;
 
-          .trim()
+      if (!isTuitionPayment(p)) return;
 
-          .toLowerCase() === sid
+      if (String(p.student_id || "").trim().toLowerCase() !== sid) return;
 
-      ) {
+      const key = p.applied_month ? normalizeMonth(p.applied_month) : null;
 
-        const d = new Date(p.payment_date || p.created_at);
+      if (!key) {
 
-        if (!isNaN(d.getTime()))
+        const pd = new Date(p.payment_date || p.created_at);
 
-          months.add(d.getUTCFullYear() + "-" + d.getUTCMonth());
+        if (isNaN(pd.getTime())) return;
+
+        const y = pd.getUTCFullYear();
+
+        const m = pd.getUTCMonth();
+
+        if (y < 2026 || (y === 2026 && m < 6)) return;
+
+        key = `${y}-${String(m + 1).padStart(2, "0")}`;
 
       }
+
+      months.add(key);
 
     });
 
@@ -18157,13 +18212,6 @@ setTimeout(function () {
 
     // Update target-based summary stats
     if ($("s-total")) $("s-total").textContent = activeThisMonthCadets.length;
-    if ($("s-elo"))
-      $("s-elo").textContent = activeThisMonthCadets.length
-        ? Math.round(
-            activeThisMonthCadets.reduce((a, s) => a + (getStudentRating(s) || 0), 0) /
-              activeThisMonthCadets.length,
-          )
-        : 0;
 
     // Calculate Last Month Due Amount and Current Month Pending/Due
     let lastMonthDueAmount = 0;
@@ -18867,6 +18915,11 @@ setTimeout(function () {
 
     });
 
+    // Default registry view is "Enrolled & Attending", so Clear returns to it
+    // rather than the all-enrolled list.
+    const enrollStatusEl = $("f-enroll-status");
+    if (enrollStatusEl) enrollStatusEl.value = "active";
+
     resetStudMonth();
 
     const pageSizeEl = $("stud-page-size");
@@ -19535,7 +19588,7 @@ setTimeout(function () {
 
             );
 
-            dueDateMatch = dueCfg.day >= selectedDay;
+            dueDateMatch = dueCfg.day === selectedDay;
 
           }
 
@@ -28059,6 +28112,11 @@ Best regards,
 
       m.selected = markPaidDefaultSelected(m);
 
+      // Remember which rows were ticked automatically (the current/viewed
+      // cycle) so a manual tick on a different month can replace them instead
+      // of stacking a second paid month onto the same recording.
+      m.autoSelected = m.selected;
+
     });
 
     window.mpMonthState = months;
@@ -28131,9 +28189,90 @@ Best regards,
 
   window.onMarkPaidMonthToggle = function (key, checked) {
 
-    const m = (window.mpMonthState || []).find((x) => x.key === key);
+    const months = window.mpMonthState || [];
 
-    if (m) m.selected = !!checked;
+    const m = months.find((x) => x.key === key);
+
+    if (!m) return;
+
+    m.selected = !!checked;
+
+    // A manual tick is an explicit choice: it is no longer an auto-default.
+    m.autoSelected = false;
+
+    if (m.selected) {
+
+      // Ticking a different month than the one pre-selected must NOT also
+      // leave the auto-selected current month ticked, otherwise recording the
+      // payment marks two cycles Paid at once. Drop the auto-selected rows.
+      months.forEach((x) => {
+
+        if (x !== m && x.autoSelected) {
+
+          x.selected = false;
+
+          x.autoSelected = false;
+
+        }
+
+      });
+
+      // Keep the payment date in step with the chosen cycle so the recorded
+      // month and the date never disagree.
+      const dateEl = $("mp-date");
+
+      if (dateEl) {
+
+        const prevDay = Number(String(dateEl.value || "").slice(8, 10)) || new Date().getDate();
+
+        const [yy, mm] = key.split("-").map(Number);
+
+        const lastDay = new Date(yy, mm, 0).getDate();
+
+        const day = Math.min(prevDay, lastDay);
+
+        dateEl.value = `${yy}-${String(mm).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+      }
+
+    }
+
+    if (typeof syncMarkPaidMonthCheckboxes === "function") syncMarkPaidMonthCheckboxes();
+
+    updateMarkPaidSummary();
+
+  };
+
+  // When the admin picks a payment date, the recorded cycle must follow that
+  // date's month instead of the auto-selected current month. Without this, a
+  // payment made on 30 Nov but entered in Dec was logged under December.
+  window.onMarkPaidDateChange = function (dateStr) {
+
+    if (!dateStr) return;
+
+    const key = String(dateStr).slice(0, 7);
+
+    if (!/^\d{4}-\d{2}$/.test(key)) return;
+
+    const months = window.mpMonthState || [];
+
+    const target = months.find((m) => m.key === key);
+
+    // Only re-point when the chosen date's month is a payable cycle on record;
+    // otherwise leave the current selection untouched.
+    if (!target || !target.payable) return;
+
+    months.forEach((m) => {
+
+      m.selected = m.key === key;
+
+      // The date is now authoritative: clear the auto-default markers so a
+      // later manual toggle does not resurrect the previous month.
+      m.autoSelected = false;
+
+    });
+
+    if (typeof syncMarkPaidMonthCheckboxes === "function") syncMarkPaidMonthCheckboxes();
 
     updateMarkPaidSummary();
 
@@ -28965,15 +29104,8 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
     const isDueOrOverdue = payStatus === "Due" || payStatus === "Overdue";
 
-    if (totalDue <= 0) {
-
-      totalDue = fee || 1500;
-
-    }
-
-
-
     // Build notification content
+
 
     let message = customMsg ? `${customMsg}\n\n` : "";
 

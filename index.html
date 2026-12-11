@@ -3624,6 +3624,43 @@
 
 
 
+          <!-- Featured Academy Event Ad Banner -->
+          <div class="ck-featured-event-ad" data-aos="fade-up" style="max-width: 960px; margin: 28px auto 0; background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(11, 15, 26, 0.96)); border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 20px; padding: 24px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45); display: flex; flex-wrap: wrap; gap: 24px; align-items: center;">
+            <div style="flex: 0 0 240px; max-width: 100%; margin: 0 auto;">
+              <img src="assets/img/silver-coin-state-league-2026.jpg"
+                   alt="1st Silver Coin State League - 2026 Event Poster"
+                   onclick="if(window.openTournamentPopup) window.openTournamentPopup();"
+                   style="width: 100%; height: auto; border-radius: 12px; border: 1px solid rgba(251, 191, 36, 0.4); box-shadow: 0 10px 28px rgba(0,0,0,0.5); cursor: pointer; display: block;" />
+            </div>
+            <div style="flex: 1 1 320px; text-align: left;">
+              <div style="display: inline-block; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 0.78rem; font-weight: 800; letter-spacing: 1px; padding: 5px 12px; border-radius: 999px; margin-bottom: 10px; text-transform: uppercase;">
+                🏆 Featured Upcoming Championship
+              </div>
+              <h3 style="margin: 0 0 6px; font-size: 1.65rem; color: #ffffff; font-family: var(--font-display, 'Outfit', sans-serif);">
+                1st Silver Coin State League - 2026
+              </h3>
+              <p style="margin: 0 0 16px; color: #cbd5e1; font-size: 0.95rem; line-height: 1.5;">
+                Organized by ChessKidoo (Under the Hindusthan Chess Cell Team). Open for Under-9, Under-13 &amp; Under-16 (Boys &amp; Girls). Limited to First 200 Entries!
+              </p>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 16px; margin-bottom: 20px; font-size: 0.9rem; color: #e2e8f0;">
+                <div>📅 <strong style="color:#fbbf24;">Date:</strong> 27 Dec 2026 (10:15 AM)</div>
+                <div>🎟️ <strong style="color:#fbbf24;">Entry Fee:</strong> ₹500 / player</div>
+                <div>📍 <strong style="color:#fbbf24;">Venue:</strong> Sri Vidhya Mandir Matriculation School, Bhavani</div>
+                <div>🪙 <strong style="color:#fbbf24;">Top Prizes:</strong> Silver Coin, Smartwatch &amp; Trophies</div>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+                <a href="https://forms.gle/BHHq7o9mT4Tdnjd98" target="_blank" rel="noopener noreferrer"
+                   style="display: inline-flex; align-items: center; gap: 8px; padding: 12px 24px; border-radius: 10px; background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #111827; font-weight: 800; font-size: 0.98rem; text-decoration: none; box-shadow: 0 8px 22px rgba(245, 158, 11, 0.35);">
+                  📝 Register Now
+                </a>
+                <button type="button" onclick="if(window.openTournamentPopup) window.openTournamentPopup();"
+                        style="padding: 12px 18px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2); color: #f8fafc; font-weight: 600; font-size: 0.92rem; cursor: pointer;">
+                  🖼️ View Full Poster
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Dynamic Events Grid - populated from admin events -->
 
           <div id="landing-events-grid" class="ck-tournament-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:24px; max-width: 960px; margin: 30px auto 0;">
@@ -11780,6 +11817,97 @@ CK.renderVaultBoard = () => {
     </div>
 
 
+
+  <!-- ── Upcoming Tournament Popup ─────────────────────────────────────── -->
+  <div id="tournament-popup" class="tpop-overlay" aria-hidden="true">
+    <div class="tpop-card" role="dialog" aria-modal="true" aria-labelledby="tpop-title">
+      <button type="button" class="tpop-close" aria-label="Close" onclick="closeTournamentPopup()">×</button>
+      <div class="tpop-media">
+        <a href="https://forms.gle/BHHq7o9mT4Tdnjd98" target="_blank" rel="noopener noreferrer" title="Click to Register Now">
+          <img id="tpop-img" src="assets/img/silver-coin-state-league-2026.jpg"
+               alt="1st Silver Coin State League - 2026"
+               onerror="this.style.display='none';document.getElementById('tpop-fallback').style.display='flex';">
+        </a>
+        <div id="tpop-fallback" class="tpop-fallback" style="display:none;">
+          <span class="tpop-ico">♞</span>
+          <strong id="tpop-title-fallback">1st Silver Coin State League - 2026</strong>
+        </div>
+      </div>
+      <div class="tpop-body">
+        <h3 id="tpop-title">1st Silver Coin State League - 2026</h3>
+        <p class="tpop-sub">27 Dec 2026 • Limited to First 200 Entries — Register early!</p>
+        <a class="tpop-cta" href="https://forms.gle/BHHq7o9mT4Tdnjd98" target="_blank" rel="noopener noreferrer">
+          📝 Register Now
+        </a>
+        <button type="button" class="tpop-dismiss" onclick="closeTournamentPopup()">Maybe later</button>
+      </div>
+    </div>
+  </div>
+  <style>
+    .tpop-overlay{position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;
+      padding:16px;background:rgba(0,0,0,.78);backdrop-filter:blur(5px);}
+    .tpop-overlay.is-open{display:flex;}
+    .tpop-card{position:relative;display:flex;flex-direction:column;width:min(460px,100%);max-height:92vh;overflow:hidden;border-radius:16px;
+      border:1px solid rgba(245,158,11,.35);background:var(--bg2,#12161f);box-shadow:0 24px 80px rgba(0,0,0,.65);animation:tpopIn .28s ease;}
+    @keyframes tpopIn{from{opacity:0;transform:translateY(16px) scale(.97);}to{opacity:1;transform:none;}}
+    .tpop-close{position:absolute;top:10px;right:10px;z-index:2;width:34px;height:34px;border:none;border-radius:50%;
+      background:rgba(0,0,0,.65);color:#fff;font-size:22px;line-height:1;cursor:pointer;}
+    .tpop-close:hover{background:rgba(0,0,0,.85);}
+    .tpop-media{width:100%;background:#0b0e14;overflow:hidden;flex:1 1 auto;display:flex;align-items:center;justify-content:center;}
+    .tpop-media a{display:block;width:100%;}
+    .tpop-media img{display:block;width:100%;max-height:62vh;object-fit:contain;margin:0 auto;}
+    .tpop-fallback{display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+      min-height:220px;color:var(--amber,#f59e0b);text-align:center;padding:20px;}
+    .tpop-ico{font-size:64px;}
+    .tpop-body{padding:14px 20px 18px;text-align:center;flex-shrink:0;background:var(--bg2,#12161f);border-top:1px solid rgba(255,255,255,.08);}
+    .tpop-body h3{margin:0 0 4px;font-size:1.1rem;color:var(--ivory,#f5f5f4);}
+    .tpop-sub{margin:0 0 12px;color:#cbd5e1;font-size:.86rem;}
+    .tpop-cta{display:block;padding:12px 18px;border-radius:10px;background:linear-gradient(135deg,#f59e0b,#fbbf24);color:#111;
+      font-weight:800;text-decoration:none;font-size:1rem;box-shadow:0 6px 20px rgba(245,158,11,.35);}
+    .tpop-cta:hover{filter:brightness(1.06);}
+    .tpop-dismiss{margin-top:10px;background:none;border:none;color:#9ca3af;font-size:.84rem;cursor:pointer;text-decoration:underline;}
+    @media(max-width:480px){.tpop-body h3{font-size:1rem;}.tpop-media img{max-height:56vh;}}
+  </style>
+  <script>
+    (function(){
+      var dismissedOnCurrentLoad=false;
+      function isLandingActive(){
+        var lp=document.getElementById('landing-page');
+        return !lp || lp.classList.contains('active');
+      }
+      function open(force){
+        if(!force && dismissedOnCurrentLoad) return;
+        if(!force && !isLandingActive()) return;
+        var el=document.getElementById('tournament-popup');
+        if(!el) return;
+        el.classList.add('is-open');
+        el.setAttribute('aria-hidden','false');
+        document.body.style.overflow='hidden';
+      }
+      window.closeTournamentPopup=function(){
+        dismissedOnCurrentLoad=true;
+        var el=document.getElementById('tournament-popup');
+        if(el){ el.classList.remove('is-open'); el.setAttribute('aria-hidden','true'); }
+        document.body.style.overflow='';
+      };
+      window.openTournamentPopup=function(){
+        dismissedOnCurrentLoad=false;
+        open(true);
+      };
+      document.addEventListener('keydown',function(e){
+        if(e.key==='Escape') window.closeTournamentPopup();
+      });
+      var overlay=document.getElementById('tournament-popup');
+      if(overlay){
+        overlay.addEventListener('click',function(e){ if(e.target===overlay) window.closeTournamentPopup(); });
+      }
+      if(document.readyState==='loading'){
+        document.addEventListener('DOMContentLoaded',function(){ setTimeout(function(){ open(false); },500); });
+      }else{
+        setTimeout(function(){ open(false); },500);
+      }
+    })();
+  </script>
 
 </body>
 
