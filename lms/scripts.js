@@ -18074,13 +18074,6 @@ setTimeout(function () {
 
     // Update target-based summary stats
     if ($("s-total")) $("s-total").textContent = activeThisMonthCadets.length;
-    if ($("s-elo"))
-      $("s-elo").textContent = activeThisMonthCadets.length
-        ? Math.round(
-            activeThisMonthCadets.reduce((a, s) => a + (getStudentRating(s) || 0), 0) /
-              activeThisMonthCadets.length,
-          )
-        : 0;
 
     // Calculate Last Month Due Amount and Current Month Pending/Due
     let lastMonthDueAmount = 0;
