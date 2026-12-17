@@ -1044,9 +1044,23 @@ body.coach-mode .admin-only:not(.coach-accessible) { display: none !important; }
 body.coach-mode .coach-accessible:not(.page) { display: flex !important; }
 body.coach-mode .page.coach-accessible.active { display: block !important; }
 body.coach-mode .page.coach-accessible > * { width: 100% !important; min-width: 0 !important; }
+
+/* ── CEO MODE VISIBILITY ── */
+body.ceo-mode .coach-only,
+body.ceo-mode .parent-only { display: none !important; }
+body.admin-mode:not(.master-mode):not(.ceo-mode) .ceo-only,
+body.coach-mode .ceo-only,
+body.parent-mode .ceo-only { display: none !important; }
+body.admin-mode .page.ceo-only,
+body.coach-mode .page.ceo-only,
+body.parent-mode .page.ceo-only { display: none !important; }
+body.ceo-mode .page.admin-only,
+body.ceo-mode .page.admin-only.active { display: none !important; }
+body.ceo-mode .nav-item.admin-only { display: none !important; }
 .page { display: none; animation: fadeUp 0.4s ease; }
 .page.active { display: block; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ceoMarquee { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
 
 /* ── TOAST NOTIFICATIONS ── */
 #toast-container { position: fixed; bottom: 28px; right: 28px; z-index: 5000; display: flex; flex-direction: column; gap: 10px; }

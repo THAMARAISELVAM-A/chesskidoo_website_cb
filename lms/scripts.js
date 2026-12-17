@@ -16018,6 +16018,8 @@ let homeworkLoadPromise = null;
 
     "studypgn": "Study PGN & Analytics",
 
+    "ceo-dash": "CEO Dashboard",
+
   };
 
 
@@ -16057,6 +16059,8 @@ let homeworkLoadPromise = null;
       "homework",
 
       "studypgn",
+
+      "ceo-dash",
 
     ];
 
@@ -16255,6 +16259,18 @@ if (p === "stud")
           btnArea.innerHTML = `
 
           <button class="btn btn-outline-amber" onclick="exportChessableCSV()">📤 Export CSV</button>
+
+        `;
+
+        if (p === "ceo-dash")
+
+          btnArea.innerHTML = `
+
+          <button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report (PDF)</button>
+
+          <button class="btn btn-outline-grey" onclick="window.toast && window.toast('Boardroom Slides (PPTX) coming soon', 'info')">📊 Boardroom Slides (PPTX)</button>
+
+          <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data (CSV)</button>
 
         `;
 
@@ -42455,4 +42471,384 @@ window.submitChangePassword = function () {
   if (input) input.value = '';
 
 };
+
+
+
+
+
+// ═══════════════════════════════════════════════════════════════════════════════════
+// CEO DASHBOARD — page-ceo-dash
+// ═══════════════════════════════════════════════════════════════════════════════════
+
+window.ceoDashboardData = {
+  students: [],
+  coaches: [],
+  payments: [],
+  attendance: [],
+  events: [],
+  batches: [],
+  homework: [],
+};
+
+async function fetchCeoDashboardData() {
+  const results = await Promise.allSettled([
+    apiCall("/api/students?limit=1000"),
+    apiCall("/api/coaches"),
+    apiCall("/api/payments?order=payment_date.desc&limit=1000"),
+    apiCall("/api/attendance"),
+    apiCall("/api/events"),
+    apiCall("/api/batches"),
+    apiCall("/api/homework?view=submissions"),
+  ]);
+
+  const parse = (r) => {
+    if (r.status === "fulfilled" && r.value.ok) return r.value.json().catch(() => ({}));
+    return {};
+  };
+
+  const [sd, cd, pd, ad, ed, bd, hd] = await Promise.all(results.map(parse));
+
+  window.ceoDashboardData.students = Array.isArray(sd.data) ? sd.data : (Array.isArray(sd) ? sd : []);
+  window.ceoDashboardData.coaches = Array.isArray(cd.data) ? cd.data : (Array.isArray(cd) ? cd : []);
+  window.ceoDashboardData.payments = Array.isArray(pd.data) ? pd.data : (Array.isArray(pd) ? pd : []);
+  window.ceoDashboardData.attendance = Array.isArray(ad.data) ? ad.data : (Array.isArray(ad) ? ad : []);
+  window.ceoDashboardData.events = Array.isArray(ed.data) ? ed.data : (Array.isArray(ed) ? ed : []);
+  window.ceoDashboardData.batches = Array.isArray(bd.data) ? bd.data : (Array.isArray(bd) ? bd : []);
+  window.ceoDashboardData.homework = Array.isArray(hd.data) ? hd.data : (Array.isArray(hd) ? hd : []);
+}
+
+function getCurrentMonthStr() {
+  const now = new Date();
+  return now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0");
+}
+
+function getStudentRating(s) {
+  return Number(s.rating || s.elo || s.current_elo || 800) || 800;
+}
+
+function getStudentLevelName(s) {
+  const lvl = String(s.level || s.level_name || "Beginner").trim();
+  return lvl || "Beginner";
+}
+
+function renderCeoDashboard() {
+  const d = window.ceoDashboardData;
+  const now = new Date();
+  const monthStr = getCurrentMonthStr();
+  const monthStart = now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0") + "-01";
+
+  // ── Students ──
+  const allStudents = d.students;
+  const activeStudents = allStudents.filter((s) => {
+    const st = String(s.status || "active").toLowerCase();
+    return st !== "inactive" && st !== "archived";
+  });
+  const activeThisMonth = activeStudents.filter((s) => {
+    const ed = String(s.enrollment_date || "").slice(0, 7);
+    return ed <= monthStr;
+  });
+
+  // ── Coaches ──
+  const allCoaches = d.coaches;
+  const activeCoaches = allCoaches.filter((c) => {
+    const st = String(c.status || "active").toLowerCase();
+    return st !== "inactive" && st !== "archived";
+  });
+  const coachesOnLeave = allCoaches.filter((c) => {
+    const st = String(c.status || "active").toLowerCase();
+    return st === "leave" || st === "on_leave" || st === "sabbatical";
+  });
+
+  // ── Payments / Revenue ──
+  const allPayments = d.payments;
+  const currentMonthPayments = allPayments.filter((p) => {
+    const pd = String(p.payment_date || p.created_at || p.date || "").slice(0, 7);
+    return pd === monthStr;
+  });
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const lastMonthStr = lastMonth.getUTCFullYear() + "-" + String(lastMonth.getUTCMonth() + 1).padStart(2, "0");
+  const lastMonthPayments = allPayments.filter((p) => {
+    const pd = String(p.payment_date || p.created_at || p.date || "").slice(0, 7);
+    return pd === lastMonthStr;
+  });
+
+  const revenueThisMonth = currentMonthPayments.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0);
+  const revenueLastMonth = lastMonthPayments.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0);
+  const revenuePct = revenueLastMonth > 0 ? Math.round(((revenueThisMonth - revenueLastMonth) / revenueLastMonth) * 100) : 0;
+
+  // ── Attendance ──
+  const allAttendance = d.attendance;
+  const attendanceThisMonth = allAttendance.filter((a) => String(a.date || "").slice(0, 7) === monthStr);
+  const presentCount = attendanceThisMonth.filter((a) => String(a.status || "").toLowerCase() === "present").length;
+  const totalMarked = attendanceThisMonth.length;
+  const completionRate = totalMarked > 0 ? Math.round((presentCount / totalMarked) * 100) : 0;
+
+  // ── Homework ──
+  const allHomework = d.homework;
+  const completedHw = allHomework.filter((h) => String(h.status || "").toLowerCase() === "completed").length;
+  const totalHw = allHomework.length;
+  const homeworkRate = totalHw > 0 ? Math.round((completedHw / totalHw) * 100) : 0;
+
+  // ── Coach Rating ──
+  const coachRatings = allCoaches.map((c) => Number(c.rating || 4.6));
+  const avgCoachRating = coachRatings.length > 0 ? (coachRatings.reduce((a, b) => a + b, 0) / coachRatings.length).toFixed(1) : 4.6;
+
+  // ── Fee Ring ──
+  const paidStudents = activeStudents.filter((s) => {
+    const st = String(s.payment_status || s.fee_status || "").toLowerCase();
+    return st === "paid";
+  }).length;
+  const pendingStudents = activeStudents.filter((s) => {
+    const st = String(s.payment_status || s.fee_status || "").toLowerCase();
+    return st === "pending" || st === "due";
+  }).length;
+  const overdueStudents = activeStudents.filter((s) => {
+    const st = String(s.payment_status || s.fee_status || "").toLowerCase();
+    return st === "overdue";
+  }).length;
+  const totalActiveForFee = activeStudents.length || 1;
+  const paidPct = Math.round((paidStudents / totalActiveForFee) * 100);
+  const pendingPct = Math.round((pendingStudents / totalActiveForFee) * 100);
+  const overduePct = Math.round((overdueStudents / totalActiveForFee) * 100);
+
+  // ── Students by Level ──
+  const levels = { Beginner: 0, Intermediate: 0, Advanced: 0 };
+  activeStudents.forEach((s) => {
+    const lvl = getStudentLevelName(s);
+    if (levels[lvl] !== undefined) levels[lvl]++;
+    else levels.Beginner++;
+  });
+
+  // ── Students by Coach ──
+  const coachStudentMap = {};
+  activeStudents.forEach((s) => {
+    const cid = String(s.coach_id || s.coachId || "unassigned");
+    coachStudentMap[cid] = (coachStudentMap[cid] || 0) + 1;
+  });
+  const coachStudentSorted = Object.entries(coachStudentMap)
+    .map(([cid, count]) => {
+      const coach = allCoaches.find((c) => String(c.id) === cid || String(c.coach_id) === cid);
+      return { name: coach ? (c.name || c.full_name || "Unknown Coach") : "Unassigned", count };
+    })
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+
+  // ── Events (upcoming) ──
+  const upcomingEvents = d.events
+    .filter((e) => {
+      const ed = String(e.event_date || e.date || e.start_date || "").slice(0, 10);
+      return ed >= now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0") + "-" + String(now.getUTCDate()).padStart(2, "0");
+    })
+    .slice(0, 5);
+
+  // ── Update Stat Cards ──
+  const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  setText("ceo-stat-students", activeStudents.length);
+  setText("ceo-stat-students-trend", `+${activeThisMonth.length} this month`);
+  setText("ceo-stat-centers-trend", "+0 new center");
+  setText("ceo-stat-coaches", activeCoaches.length);
+  setText("ceo-stat-coaches-trend", `${coachesOnLeave.length} on leave`);
+  setText("ceo-stat-revenue", `₹${revenueThisMonth.toLocaleString()}`);
+  setText("ceo-stat-revenue-trend", `${revenuePct >= 0 ? "+" : ""}${revenuePct}% vs last month`);
+  setText("ceo-kpi-completion-val", completionRate + "%");
+  setText("ceo-kpi-homework-val", homeworkRate + "%");
+  setText("ceo-kpi-coach-rating", avgCoachRating);
+  setText("ceo-kpi-hr-count", coachesOnLeave.length);
+  setText("ceo-fee-paid", paidPct + "%");
+  setText("ceo-fee-pending", pendingPct + "%");
+  setText("ceo-fee-overdue", overduePct + "%");
+
+  // ── Charts ──
+  const chartCfg = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { position: "bottom", labels: { color: "#94a3b8", font: { family: "Syne" } } } },
+  };
+
+  // Level Donut
+  const lvlCtx = $("ceo-chart-levels");
+  if (lvlCtx) {
+    new Chart(lvlCtx.getContext("2d"), {
+      type: "doughnut",
+      data: {
+        labels: ["Beginner", "Intermediate", "Advanced"],
+        datasets: [{
+          data: [levels.Beginner, levels.Intermediate, levels.Advanced],
+          backgroundColor: ["#60a5fa", "#a78bfa", "#34d399"],
+          borderWidth: 0,
+        }],
+      },
+      options: { ...chartCfg, cutout: "70%", plugins: { ...chartCfg.plugins, tooltip: { enabled: true } } },
+    });
+  }
+
+  // Revenue Trend Line (6 months)
+  const revCtx = $("ceo-chart-revenue");
+  if (revCtx) {
+    const revLabels = [];
+    const revData = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const m = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+      revLabels.push(m);
+      const mp = allPayments.filter((p) => String(p.payment_date || p.created_at || p.date || "").slice(0, 7) === m);
+      revData.push(mp.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0));
+    }
+    new Chart(revCtx.getContext("2d"), {
+      type: "line",
+      data: { labels: revLabels, datasets: [{ label: "Revenue", data: revData, borderColor: "#fbbf24", backgroundColor: "rgba(251,191,36,0.1)", fill: true, tension: 0.4, pointRadius: 4 }] },
+      options: { ...chartCfg, scales: { y: { grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, x: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
+    });
+  }
+
+  // In/Out Bar (6 months)
+  const ioCtx = $("ceo-chart-inout");
+  if (ioCtx) {
+    const inLabels = [];
+    const inData = [];
+    const outData = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const m = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+      inLabels.push(m);
+      const joined = allStudents.filter((s) => String(s.enrollment_date || "").slice(0, 7) === m).length;
+      const left = allStudents.filter((s) => String(s.status || "").toLowerCase() === "inactive" && String(s.enrollment_date || "").slice(0, 7) === m).length;
+      inData.push(joined);
+      outData.push(left);
+    }
+    new Chart(ioCtx.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: inLabels,
+        datasets: [
+          { label: "In", data: inData, backgroundColor: "#34d399" },
+          { label: "Out", data: outData, backgroundColor: "#ef4444" },
+        ],
+      },
+      options: { ...chartCfg, scales: { y: { beginAtZero: true, grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, x: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
+    });
+  }
+
+  // Completion Progress (circular)
+  drawCircularProgress("ceo-progress-completion", completionRate, "#60a5fa");
+  drawCircularProgress("ceo-progress-homework", homeworkRate, "#34d399");
+
+  // Coach-wise Student Bar
+  const csCtx = $("ceo-chart-coach-students");
+  if (csCtx) {
+    new Chart(csCtx.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: coachStudentSorted.map((c) => c.name),
+        datasets: [{ label: "Students", data: coachStudentSorted.map((c) => c.count), backgroundColor: ["#60a5fa","#a78bfa","#34d399","#fbbf24","#ef4444","#818cf8","#fb7185","#34d399","#a78bfa","#60a5fa"] }],
+      },
+      options: { ...chartCfg, indexAxis: "y", scales: { x: { beginAtZero: true, grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, y: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
+    });
+  }
+
+  // Fee Ring
+  const feeCtx = $("ceo-chart-fee-ring");
+  if (feeCtx) {
+    new Chart(feeCtx.getContext("2d"), {
+      type: "doughnut",
+      data: {
+        labels: ["Paid", "Pending", "Overdue"],
+        datasets: [{
+          data: [paidPct, pendingPct, overduePct],
+          backgroundColor: ["#34d399", "#fbbf24", "#ef4444"],
+          borderWidth: 0,
+        }],
+      },
+      options: { ...chartCfg, cutout: "75%", plugins: { ...chartCfg.plugins, tooltip: { enabled: false } } },
+    });
+  }
+
+  // Tournaments List
+  const tl = $("ceo-tournaments-list");
+  if (tl) {
+    if (upcomingEvents.length === 0) {
+      tl.innerHTML = '<div style="text-align:center; padding:30px 10px; color:var(--ivory-dim); font-size:13px;">No upcoming tournaments</div>';
+    } else {
+      tl.innerHTML = upcomingEvents.map((e) => `
+        <div style="padding:10px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-weight:600;color:var(--ivory);font-size:13px;">${escapeHtml(e.title || e.name || "Untitled Event")}</div>
+            <div style="font-size:11px;color:#94a3b8;">${String(e.event_date || e.date || e.start_date || "").slice(0, 10)}</div>
+          </div>
+          <div style="font-size:11px;color:var(--gold);font-weight:600;">${e.registration_count || e.registrations || 0} registered</div>
+        </div>
+      `).join("");
+    }
+  }
+
+  if (window.toast) window.toast("CEO Dashboard loaded", "success");
+}
+
+function drawCircularProgress(canvasId, percent, color) {
+  const canvas = $(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const size = 120;
+  const lineWidth = 10;
+  const radius = (size - lineWidth) / 2;
+  const center = size / 2;
+  const endAngle = (percent / 100) * 2 * Math.PI - Math.PI / 2;
+
+  ctx.clearRect(0, 0, size, size);
+  // Track
+  ctx.beginPath();
+  ctx.arc(center, center, radius, 0, 2 * Math.PI);
+  ctx.lineWidth = lineWidth;
+  ctx.strokeStyle = "rgba(255,255,255,0.08)";
+  ctx.lineCap = "round";
+  ctx.stroke();
+  // Progress
+  ctx.beginPath();
+  ctx.arc(center, center, radius, -Math.PI / 2, endAngle);
+  ctx.lineWidth = lineWidth;
+  ctx.strokeStyle = color;
+  ctx.lineCap = "round";
+  ctx.stroke();
+  // Center text
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 20px Syne, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(percent + "%", center, center + 6);
+}
+
+window.renderCeoDashboard = renderCeoDashboard;
+
+window.refreshCeoDashboard = async function () {
+  await fetchCeoDashboardData();
+  renderCeoDashboard();
+};
+
+window.exportCeoAcademyData = function () {
+  const d = window.ceoDashboardData;
+  const ws = XLSX.utils.book_new();
+  const addSheet = (name, data) => {
+    if (!Array.isArray(data) || data.length === 0) return;
+    const sheet = XLSX.utils.json_to_sheet(data);
+    XLSX.utils.book_append_sheet(ws, sheet, name);
+  };
+  addSheet("Students", d.students);
+  addSheet("Coaches", d.coaches);
+  addSheet("Payments", d.payments);
+  addSheet("Attendance", d.attendance);
+  addSheet("Events", d.events);
+  addSheet("Batches", d.batches);
+  addSheet("Homework", d.homework);
+  XLSX.writeFile(ws, `chesskidoo_ceo_export_${new Date().toISOString().slice(0,10)}.xlsx`);
+};
+
+// ── Page initializer ──
+const _originalSetPage = window.setPage;
+window.setPage = function (p) {
+  _originalSetPage(p);
+  if (p === "ceo-dash") {
+    window.refreshCeoDashboard();
+  }
+};
+
 

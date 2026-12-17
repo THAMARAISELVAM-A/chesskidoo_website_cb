@@ -181,6 +181,12 @@
     <div class="nav-item admin-only" id="nav-access" onclick="setPage('access')"><span class="ico">🔐</span> Access Control</div>
     <div class="nav-item admin-only" id="nav-msgs" onclick="setPage('msgs')"><span class="ico">💬</span> Messages <span id="msg-badge" class="badge badge-level" style="display:none;margin-left:8px">0</span></div>
 
+    <!-- CEO -->
+    <div class="nav-section-label ceo-only" style="padding:14px 14px 6px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--gold); opacity:.8;">CEO Command Center</div>
+    <div class="nav-item ceo-only" id="nav-ceo-dash" onclick="setPage('ceo-dash')"><span class="ico">♔</span> CEO Dashboard</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-reports" onclick="setPage('exp')"><span class="ico">📊</span> Financial Report</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-export" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()"><span class="ico">📤</span> Export Academy Data</div>
+
       <!-- Coach -->
       <div class="nav-item coach-only" id="nav-coach-dash" onclick="setPage('coach-dash')"><span class="ico">🏠</span> My Portal</div>
       <div class="nav-item coach-only" id="nav-coach-schedule" onclick="setPage('coach-schedule')"><span class="ico">📅</span> Schedule</div>
@@ -604,6 +610,146 @@
             </tr></thead>
             <tbody id="coach-finance-body"><tr><td colspan="9"><div class="loading-state"><span class="spinner"></span> Loading…</div></td></tr></tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Dashboard -->
+    <div id="page-ceo-dash" class="page ceo-only">
+      <!-- CEO Header Banner -->
+      <div class="ceo-banner" style="background:linear-gradient(135deg,#020617 0%,#0f172a 60%,#1e293b 100%); border:1px solid var(--border); border-radius:16px; padding:28px 32px; margin-bottom:26px; position:relative; overflow:hidden; box-shadow:var(--shadow-amber);">
+        <div style="position:absolute; top:0; right:0; width:140px; height:140px; background:radial-gradient(circle, rgba(245,158,11,0.15) 0%, transparent 70%); border-radius:50%; transform:translate(30px,-30px);"></div>
+        <div style="display:flex; align-items:center; gap:18px; z-index:2;">
+          <div style="font-size:48px;">♔</div>
+          <div>
+            <div style="font-family:var(--font-head);font-weight:800;font-size:30px;color:var(--gold);letter-spacing:-1px;line-height:1;">CHESSKIDOO</div>
+            <div style="font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:3px;margin-top:4px;">India's Most Trusted Chess Learning Ecosystem</div>
+          </div>
+          <div style="margin-left:auto; display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+            <div style="display:inline-block; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.3); color:var(--gold); padding:6px 14px; border-radius:20px; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:1px;">CEO DASHBOARD</div>
+            <div style="font-size:11px;color:#64748b;max-width:200px;line-height:1.4;">One Dashboard. Complete Control. Better Decisions.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Stat Cards (4 cards) -->
+      <div class="ceo-stat-grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:18px; margin-bottom:24px;">
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:22px; border-left:4px solid #60a5fa; position:relative; overflow:hidden;">
+          <div style="font-size:10px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Active Students</div>
+          <div id="ceo-stat-students" style="font-size:34px;font-weight:800;color:var(--ivory);margin-bottom:6px;line-height:1;">—</div>
+          <div id="ceo-stat-students-trend" style="font-size:12px;font-weight:600;color:#22c55e;">+0 this month</div>
+          <div style="position:absolute;top:-10px;right:-10px;width:60px;height:60px;background:#60a5fa;border-radius:50%;opacity:0.1;blur:20px;"></div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:22px; border-left:4px solid #34d399; position:relative; overflow:hidden;">
+          <div style="font-size:10px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Training Centers</div>
+          <div id="ceo-stat-centers" style="font-size:34px;font-weight:800;color:var(--ivory);margin-bottom:6px;line-height:1;">3</div>
+          <div id="ceo-stat-centers-trend" style="font-size:12px;font-weight:600;color:#22c55e;">+0 new center</div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:22px; border-left:4px solid #a78bfa; position:relative; overflow:hidden;">
+          <div style="font-size:10px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Active Coaches</div>
+          <div id="ceo-stat-coaches" style="font-size:34px;font-weight:800;color:var(--ivory);margin-bottom:6px;line-height:1;">—</div>
+          <div id="ceo-stat-coaches-trend" style="font-size:12px;font-weight:600;color:#64748b;">0 on leave</div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:22px; border-left:4px solid #fbbf24; position:relative; overflow:hidden;">
+          <div style="font-size:10px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Revenue This Month</div>
+          <div id="ceo-stat-revenue" style="font-size:34px;font-weight:800;color:var(--gold);margin-bottom:6px;line-height:1;">₹0</div>
+          <div id="ceo-stat-revenue-trend" style="font-size:12px;font-weight:600;color:#22c55e;">+0% vs last month</div>
+        </div>
+      </div>
+
+      <!-- Middle Charts Row (3 charts) -->
+      <div class="ceo-charts-row" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:18px; margin-bottom:24px;">
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px;">
+          <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em;">Students by Level</div>
+          <div style="position:relative;width:100%;height:200px;">
+            <canvas id="ceo-chart-levels"></canvas>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px;">
+          <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em;">Revenue Trend (6 Months)</div>
+          <div style="position:relative;width:100%;height:200px;">
+            <canvas id="ceo-chart-revenue"></canvas>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px;">
+          <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em;">Student In / Out (6 Months)</div>
+          <div style="position:relative;width:100%;height:200px;">
+            <canvas id="ceo-chart-inout"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Progress Cards (4 cards) -->
+      <div class="ceo-kpi-grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:18px; margin-bottom:24px;">
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px; border-left:4px solid #60a5fa;">
+          <div style="font-size:11px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;">Class Completion Rate</div>
+          <div style="position:relative;width:120px;height:120px;margin:0 auto;">
+            <canvas id="ceo-progress-completion" width="120" height="120"></canvas>
+          </div>
+          <div style="margin-top:14px; text-align:center;">
+            <div id="ceo-kpi-completion-val" style="font-size:24px;font-weight:800;color:var(--ivory);">—%</div>
+            <div style="font-size:11px;color:var(--ivory-dim);">present / total sessions</div>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px; border-left:4px solid #34d399;">
+          <div style="font-size:11px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;">Homework Completion</div>
+          <div style="position:relative;width:120px;height:120px;margin:0 auto;">
+            <canvas id="ceo-progress-homework" width="120" height="120"></canvas>
+          </div>
+          <div style="margin-top:14px; text-align:center;">
+            <div id="ceo-kpi-homework-val" style="font-size:24px;font-weight:800;color:var(--ivory);">—%</div>
+            <div style="font-size:11px;color:var(--ivory-dim);">completed / total submissions</div>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px; border-left:4px solid #a78bfa;">
+          <div style="font-size:11px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;">Coach Performance</div>
+          <div style="text-align:center;">
+            <div id="ceo-kpi-coach-rating" style="font-size:34px;font-weight:800;color:var(--ivory);">4.6</div>
+            <div style="font-size:14px;color:#fbbf24;">★★★★☆</div>
+            <div style="font-size:11px;color:var(--ivory-dim);margin-top:4px;">avg coach rating</div>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px; border-left:4px solid #fbbf24;">
+          <div style="font-size:11px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;">Pending HR Actions</div>
+          <div style="padding:16px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.2); border-radius:10px;">
+            <div id="ceo-kpi-hr-count" style="font-size:20px;font-weight:800;color:var(--gold);">0</div>
+            <div style="font-size:11px;color:var(--ivory-dim);margin-top:6px;">coach reviews pending</div>
+            <button class="btn btn-gold btn-sm" style="margin-top:12px;width:100%;font-size:11px;">View Details</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Analytics Row -->
+      <div class="ceo-bottom-row" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; margin-bottom:24px;">
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px;">
+          <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em;">Coach-wise Student Count (Top 10)</div>
+          <div style="position:relative;width:100%;height:260px;">
+            <canvas id="ceo-chart-coach-students"></canvas>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px;">
+          <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em;">Upcoming Tournaments</div>
+          <div id="ceo-tournaments-list" style="display:flex; flex-direction:column; gap:10px;">
+            <div style="text-align:center; padding:30px 10px; color:var(--ivory-dim); font-size:13px;">No upcoming tournaments</div>
+          </div>
+        </div>
+        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:20px; text-align:center;">
+          <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:14px;text-transform:uppercase;letter-spacing:.05em;">Fee Collection Ring</div>
+          <div style="position:relative;width:160px;height:160px;margin:0 auto;">
+            <canvas id="ceo-chart-fee-ring" width="160" height="160"></canvas>
+          </div>
+          <div style="margin-top:14px;">
+            <div style="font-size:11px;color:var(--ivory-dim);margin-bottom:2px;"><span style="color:#34d399">●</span> Paid: <span id="ceo-fee-paid">0%</span></div>
+            <div style="font-size:11px;color:var(--ivory-dim);margin-bottom:2px;"><span style="color:#fbbf24">●</span> Pending: <span id="ceo-fee-pending">0%</span></div>
+            <div style="font-size:11px;color:var(--ivory-dim);"><span style="color:#ef4444">●</span> Overdue: <span id="ceo-fee-overdue">0%</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Ribbon -->
+      <div class="ceo-ribbon" style="background:linear-gradient(90deg,#020617 0%,#0f172a 50%,#020617 100%); border:1px solid var(--border); border-radius:12px; padding:14px 24px; margin-top:10px; overflow:hidden; white-space:nowrap; box-shadow:var(--shadow-amber);">
+        <div class="ceo-marquee" style="display:inline-block; animation: ceoMarquee 20s linear infinite;">
+          ⚡ REAL-TIME INSIGHTS &nbsp;◆&nbsp; 🤖 AI POWERED DECISIONS &nbsp;◆&nbsp; 🔧 SMART AUTOMATION &nbsp;◆&nbsp; 🏆 GROW YOUR CHESS EMPIRE &nbsp;◆&nbsp; 📊 BETTER DATA BETTER FUTURE &nbsp;◆&nbsp; ⚡ REAL-TIME INSIGHTS &nbsp;◆&nbsp; 🤖 AI POWERED DECISIONS &nbsp;◆&nbsp; 🔧 SMART AUTOMATION &nbsp;◆&nbsp; 🏆 GROW YOUR CHESS EMPIRE &nbsp;◆&nbsp; 📊 BETTER DATA BETTER FUTURE
         </div>
       </div>
     </div>
