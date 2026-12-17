@@ -42512,13 +42512,14 @@ async function fetchCeoDashboardData() {
 
   const [sd, cd, pd, ad, ed, bd, hd] = await Promise.all(results.map(parse));
 
-  window.ceoDashboardData.students = Array.isArray(sd.data) ? sd.data : (Array.isArray(sd) ? sd : []);
-  window.ceoDashboardData.coaches = Array.isArray(cd.data) ? cd.data : (Array.isArray(cd) ? cd : []);
-  window.ceoDashboardData.payments = Array.isArray(pd.data) ? pd.data : (Array.isArray(pd) ? pd : []);
-  window.ceoDashboardData.attendance = Array.isArray(ad.data) ? ad.data : (Array.isArray(ad) ? ad : []);
-  window.ceoDashboardData.events = Array.isArray(ed.data) ? ed.data : (Array.isArray(ed) ? ed : []);
-  window.ceoDashboardData.batches = Array.isArray(bd.data) ? bd.data : (Array.isArray(bd) ? bd : []);
-  window.ceoDashboardData.homework = Array.isArray(hd.data) ? hd.data : (Array.isArray(hd) ? hd : []);
+  // Fallback to globally loaded data if the API endpoint returns empty/unexpected.
+  window.ceoDashboardData.students = Array.isArray(sd.data) ? sd.data : (Array.isArray(sd) ? sd : (Array.isArray(window.allStudents) ? window.allStudents : []));
+  window.ceoDashboardData.coaches = Array.isArray(cd.data) ? cd.data : (Array.isArray(cd) ? cd : (Array.isArray(window.allCoaches) ? window.allCoaches : []));
+  window.ceoDashboardData.payments = Array.isArray(pd.data) ? pd.data : (Array.isArray(pd) ? pd : (Array.isArray(window.allPayments) ? window.allPayments : []));
+  window.ceoDashboardData.attendance = Array.isArray(ad.data) ? ad.data : (Array.isArray(ad) ? ad : (Array.isArray(window.allAttendance) ? window.allAttendance : []));
+  window.ceoDashboardData.events = Array.isArray(ed.data) ? ed.data : (Array.isArray(ed) ? ed : (Array.isArray(window.eventsData) ? window.eventsData : []));
+  window.ceoDashboardData.batches = Array.isArray(bd.data) ? bd.data : (Array.isArray(bd) ? bd : (Array.isArray(window.allBatches) ? window.allBatches : []));
+  window.ceoDashboardData.homework = Array.isArray(hd.data) ? hd.data : (Array.isArray(hd) ? hd : (Array.isArray(window.allHomework) ? window.allHomework : []));
 }
 
 function getCurrentMonthStr() {
