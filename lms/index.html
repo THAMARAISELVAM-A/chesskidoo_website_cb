@@ -32,7 +32,7 @@
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
   <link href="/lms/fonts/fonts.css" rel="stylesheet"/>
-  <link rel="stylesheet" href="/lms/styles.css?v=20261207c"/>
+  <link rel="stylesheet" href="/lms/styles.css?v=20261207d"/>
 
    <!-- Local Libraries (self-hosted) -->
    <script src="/lms/lib/chess.min.js"></script>
@@ -186,6 +186,7 @@
     <div class="nav-item ceo-only" id="nav-ceo-dash" onclick="setPage('ceo-dash')"><span class="ico">♔</span> CEO Dashboard</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-reports" onclick="setPage('exp')"><span class="ico">📊</span> Financial Report</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-export" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()"><span class="ico">📤</span> Export Academy Data</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-progress" onclick="setPage('ceo-progress')"><span class="ico">📈</span> Progress Tracker</div>
 
       <!-- Coach -->
       <div class="nav-item coach-only" id="nav-coach-dash" onclick="setPage('coach-dash')"><span class="ico">🏠</span> My Portal</div>
@@ -693,14 +694,14 @@
             <h4 class="ceo-kpi-title">Class Completion Rate</h4>
             <div class="ceo-circular-progress">
               <canvas id="ceo-kpi-completion" width="140" height="140"></canvas>
-              <div class="ceo-circular-text"><span id="ceo-completion-pct">0%</span><span>Excellent</span></div>
+              <div class="ceo-circular-text"><span id="ceo-completion-pct"></span><span></span></div>
             </div>
           </div>
           <div class="ceo-kpi-card">
             <h4 class="ceo-kpi-title">Homework Completion</h4>
             <div class="ceo-circular-progress">
               <canvas id="ceo-kpi-homework" width="140" height="140"></canvas>
-              <div class="ceo-circular-text"><span id="ceo-homework-pct">0%</span><span>Good</span></div>
+              <div class="ceo-circular-text"><span id="ceo-homework-pct"></i want that progrespan><span></span></div>
             </div>
           </div>
           <div class="ceo-kpi-card">
@@ -775,6 +776,67 @@
             <span class="ceo-ribbon-item">🏆 GROW YOUR CHESS EMPIRE</span>
             <span class="ceo-ribbon-sep">◆</span>
             <span class="ceo-ribbon-item">📊 BETTER DATA BETTER FUTURE</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Progress Tracker -->
+    <div id="page-ceo-progress" class="page admin-only ceo-only">
+      <div class="ceo-progress-page">
+        <!-- Page Header -->
+        <div class="ceo-progress-header">
+          <div class="ceo-progress-header-left">
+            <div class="ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
+            <div class="ceo-progress-title">
+              <div style="font-family:var(--font-head);font-weight:800;font-size:22px;color:var(--gold);letter-spacing:-0.5px;">Progress Tracker</div>
+              <div style="font-size:12px;color:#94a3b8;">Academy activity log — student, coach, payment, attendance, batch &amp; event changes</div>
+            </div>
+          </div>
+          <div class="ceo-progress-header-right">
+            <div class="ceo-progress-stat">
+              <div class="ceo-progress-stat-value" id="ceo-prog-total">0</div>
+              <div class="ceo-progress-stat-label">Total Events</div>
+            </div>
+            <div class="ceo-progress-stat">
+              <div class="ceo-progress-stat-value" id="ceo-prog-today">0</div>
+              <div class="ceo-progress-stat-label">Today</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="ceo-progress-filters-bar">
+          <div class="ceo-progress-filter-group">
+            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Activity Type</label>
+            <select id="ceo-prog-type-filter" onchange="window.renderCeoProgressTracker()">
+              <option value="all">All Activity Types</option>
+              <option value="student">👨‍🎓 Student</option>
+              <option value="coach">👨‍🏫 Coach</option>
+              <option value="payment">💰 Payment / Fee</option>
+              <option value="attendance">📋 Attendance</option>
+              <option value="batch">👥 Batch</option>
+              <option value="event">🏆 Event</option>
+            </select>
+          </div>
+          <div class="ceo-progress-filter-group">
+            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Date &amp; Time</label>
+            <input type="datetime-local" id="ceo-prog-date-filter" onchange="window.renderCeoProgressTracker()">
+          </div>
+          <div class="ceo-progress-filter-group">
+            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">&nbsp;</label>
+            <button class="btn btn-gold" onclick="window.refreshCeoProgressTracker()" style="width:100%;padding:10px 16px;">Refresh</button>
+          </div>
+        </div>
+
+        <!-- Progress List -->
+        <div class="ceo-progress-list-wrap">
+          <div id="ceo-progress-list" class="ceo-progress-list">
+            <div style="text-align:center; padding:60px 20px; color:var(--ivory-dim); font-size:14px;">
+              <div style="font-size:32px; margin-bottom:12px;">📭</div>
+              <div style="font-weight:600; color:#e2e8f0;">No recent activity</div>
+              <div style="font-size:12px; color:#94a3b8; margin-top:6px;">Activity will appear here when students, coaches, fees or other records change.</div>
+            </div>
           </div>
         </div>
       </div>

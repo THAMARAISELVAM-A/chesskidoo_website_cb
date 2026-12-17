@@ -16062,6 +16062,8 @@ let homeworkLoadPromise = null;
 
       "ceo-dash",
 
+      "ceo-progress",
+
     ];
 
     const coachAccessiblePages = ["coach-dash", "coach-students", "coach-batches", "coach-schedule", "coach-events", "coach-attendance", "coach-homework", "coach-studypgn", "studypgn", "productivity"];
@@ -42884,9 +42886,37 @@ function renderCeoProgressTracker() {
   }
 
   if (logs.length === 0) {
-    listEl.innerHTML = `<div style="text-align:center; padding:40px 10px; color:var(--ivory-dim); font-size:13px;">No recent activity</div>`;
+    listEl.innerHTML = `
+      <div class="ceo-progress-empty">
+        <div>📭</div>
+        <div>No recent activity</div>
+        <div>Activity will appear here when students, coaches, fees or other records change.</div>
+      </div>
+    `;
+    // Update stat cards
+    const totalEl = $("ceo-prog-total");
+    const todayEl = $("ceo-prog-today");
+    if (totalEl) totalEl.textContent = "0";
+    if (todayEl) todayEl.textContent = "0";
     return;
   }
+
+  // Compute stats
+  const total = logs.length;
+  const today = logs.filter((l) => {
+    const ts = l.timestamp || "";
+    if (!ts) return false;
+    const d = new Date(ts);
+    const now = new Date();
+    return d.getFullYear() === now.getFullYear()
+      && d.getMonth() === now.getMonth()
+      && d.getDate() === now.getDate();
+  }).length;
+
+  const totalEl = $("ceo-prog-total");
+  const todayEl = $("ceo-prog-today");
+  if (totalEl) totalEl.textContent = total;
+  if (todayEl) todayEl.textContent = today;
 
   listEl.innerHTML = logs.map((l) => {
     const rawType = String(l.table_name || l.table || "").toLowerCase();
@@ -42913,7 +42943,7 @@ function renderCeoProgressTracker() {
     } else {
       detail = `${label} ${action}`;
     }
-    if (recordId) detail += ` (ID: ${recordId})`;
+    if (recordId) detail += ` (ID: ${escapeHtml(recordId)})`;
 
     return `
       <div class="ceo-progress-item">
@@ -42921,11 +42951,11 @@ function renderCeoProgressTracker() {
           ${icon} ${label}
         </div>
         <div class="ceo-progress-detail">
-          ${escapeHtml(detail)}
+          <strong>${escapeHtml(detail)}</strong>
           <span class="ceo-progress-meta">by ${escapeHtml(user)}</span>
         </div>
         <div class="ceo-progress-time">
-          ${dateStr} ${timeStr}
+          ${dateStr}<br>${timeStr}
         </div>
       </div>
     `;
@@ -43026,6 +43056,9 @@ window.setPage = function (p) {
   _originalSetPage(p);
   if (p === "ceo-dash") {
     window.refreshCeoDashboard();
+  }
+  if (p === "ceo-progress") {
+    window.renderCeoProgressTracker();
   }
 };
 
