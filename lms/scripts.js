@@ -42650,18 +42650,18 @@ function renderCeoDashboard() {
 
   // ── Update Stat Cards ──
   const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
-  setText("ceo-stat-students", activeStudents.length);
-  setText("ceo-stat-students-trend", `+${activeThisMonth.length} this month`);
-  setText("ceo-stat-centers-trend", "+0 new center");
-  setText("ceo-stat-coaches", activeCoaches.length);
-  setText("ceo-stat-coaches-trend", `${coachesOnLeave.length} on leave`);
-  setText("ceo-stat-revenue", `₹${revenueThisMonth.toLocaleString()}`);
-  setText("ceo-stat-revenue-trend", `${revenuePct >= 0 ? "+" : ""}${revenuePct}% vs last month`);
-  setText("ceo-kpi-completion-val", completionRate + "%");
-  setText("ceo-kpi-homework-val", homeworkRate + "%");
-  setText("ceo-kpi-coach-rating", avgCoachRating + " / 5");
-  renderStarRating("ceo-kpi-coach-stars", avgCoachRating);
-  setText("ceo-kpi-hr-count", coachesOnLeave.length);
+  setText("ceo-total-students", activeStudents.length);
+  setText("ceo-students-badge", `+${activeThisMonth.length} this month`);
+  setText("ceo-centers-badge", "+0 new center");
+  setText("ceo-total-coaches", activeCoaches.length);
+  setText("ceo-coaches-badge", `${coachesOnLeave.length} on leave`);
+  setText("ceo-monthly-revenue", `₹${revenueThisMonth.toLocaleString()}`);
+  setText("ceo-revenue-badge", `${revenuePct >= 0 ? "+" : ""}${revenuePct}% vs last month`);
+  setText("ceo-completion-pct", completionRate + "%");
+  setText("ceo-homework-pct", homeworkRate + "%");
+  setText("ceo-coach-rating", avgCoachRating + " / 5");
+  renderStarRating("ceo-coach-stars", avgCoachRating);
+  setText("ceo-hr-pending", coachesOnLeave.length);
   setText("ceo-fee-paid", paidPct + "%");
   setText("ceo-fee-pending", pendingPct + "%");
   setText("ceo-fee-overdue", overduePct + "%");
@@ -42738,11 +42738,11 @@ function renderCeoDashboard() {
   }
 
   // Completion Progress (circular)
-  drawCircularProgress("ceo-progress-completion", completionRate, "#60a5fa");
-  drawCircularProgress("ceo-progress-homework", homeworkRate, "#34d399");
+  drawCircularProgress("ceo-kpi-completion", completionRate, "#60a5fa");
+  drawCircularProgress("ceo-kpi-homework", homeworkRate, "#34d399");
 
   // Coach-wise Student Bar
-  const csCtx = $("ceo-chart-coach-students");
+  const csCtx = $("ceo-chart-centers");
   if (csCtx) {
     new Chart(csCtx.getContext("2d"), {
       type: "bar",
@@ -42755,7 +42755,7 @@ function renderCeoDashboard() {
   }
 
   // Fee Ring
-  const feeCtx = $("ceo-chart-fee-ring");
+  const feeCtx = $("ceo-chart-fees");
   if (feeCtx) {
     new Chart(feeCtx.getContext("2d"), {
       type: "doughnut",
@@ -42778,12 +42778,13 @@ function renderCeoDashboard() {
       tl.innerHTML = '<div style="text-align:center; padding:30px 10px; color:var(--ivory-dim); font-size:13px;">No upcoming tournaments</div>';
     } else {
       tl.innerHTML = upcomingEvents.map((e) => `
-        <div style="padding:10px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-weight:600;color:var(--ivory);font-size:13px;">${escapeHtml(e.title || e.name || "Untitled Event")}</div>
-            <div style="font-size:11px;color:#94a3b8;">${String(e.event_date || e.date || e.start_date || "").slice(0, 10)}</div>
+        <div class="ceo-tournament-item">
+          <div class="ceo-tournament-date">${String(e.event_date || e.date || e.start_date || "").slice(0, 10)}</div>
+          <div class="ceo-tournament-info">
+            <div class="ceo-tournament-name">${escapeHtml(e.title || e.name || "Untitled Event")}</div>
+            <div class="ceo-tournament-meta">${String(e.event_date || e.date || e.start_date || "").slice(0, 10)}</div>
           </div>
-          <div style="font-size:11px;color:var(--gold);font-weight:600;">${e.registration_count || e.registrations || 0} registered</div>
+          <div class="ceo-tournament-badge">${e.registration_count || e.registrations || 0} 👥</div>
         </div>
       `).join("");
     }
