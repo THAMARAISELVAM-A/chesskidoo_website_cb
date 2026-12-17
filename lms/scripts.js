@@ -16731,7 +16731,7 @@ setTimeout(function () {
 
 
 
-    const isAdmin = userRole === "admin" || userRole === "master";
+    const isAdmin = userRole === "admin" || userRole === "master" || userRole === "ceo";
 
     const isParent = userRole === "parent";
 
@@ -16818,6 +16818,10 @@ setTimeout(function () {
     } else if (userRole === "coach") {
 
       setPage("coach-dash");
+
+    } else if (userRole === "ceo") {
+
+      setPage("ceo-dash");
 
     } else {
 
