@@ -755,7 +755,7 @@
                 <option value="batch">Batch</option>
                 <option value="event">Event</option>
               </select>
-              <input type="datetime-local" id="ceo-prog-date-filter" style="padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--ivory);font-size:11px;">
+              <input type="date" id="ceo-prog-date-filter" style="padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--ivory);font-size:11px;">
               <button class="btn btn-gold btn-sm" onclick="window.refreshCeoProgressTracker && window.refreshCeoProgressTracker()" style="padding:6px 14px;font-size:11px;">Refresh</button>
             </div>
           </div>
@@ -820,8 +820,8 @@
             </select>
           </div>
           <div class="ceo-progress-filter-group">
-            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Date &amp; Time</label>
-            <input type="datetime-local" id="ceo-prog-date-filter" onchange="window.renderCeoProgressTracker()">
+            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Date</label>
+            <input type="date" id="ceo-prog-date-filter" onchange="window.renderCeoProgressTracker()">
           </div>
           <div class="ceo-progress-filter-group">
             <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">&nbsp;</label>

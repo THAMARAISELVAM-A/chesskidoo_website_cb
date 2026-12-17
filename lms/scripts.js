@@ -42876,12 +42876,12 @@ function renderCeoProgressTracker() {
     });
   }
 
-  // Filter by date (datetime-local gives "YYYY-MM-DDTHH:MM")
+  // Filter by date (date input gives "YYYY-MM-DD")
   if (dateFilter) {
-    const filterDate = dateFilter.slice(0, 16); // "YYYY-MM-DDTHH:MM"
+    const filterDate = dateFilter.slice(0, 10); // "YYYY-MM-DD"
     logs = logs.filter((l) => {
       const ts = l.timestamp || "";
-      return ts.slice(0, 16) === filterDate;
+      return ts.slice(0, 10) === filterDate;
     });
   }
 
