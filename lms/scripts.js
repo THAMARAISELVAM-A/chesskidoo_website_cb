@@ -42537,10 +42537,9 @@ function getStudentLevelName(s) {
 }
 
 function renderCeoDashboard() {
-  // Guard against duplicate/rapid re-renders (e.g. multiple setPage popstate events)
-  const nowTs = Date.now();
-  if (window._ceoLastRenderTs && nowTs - window._ceoLastRenderTs < 800) return;
-  window._ceoLastRenderTs = nowTs;
+  // Guard against duplicate/rapid re-renders (setPage is wrapped twice in coach.js)
+  if (window._ceoRendering) return;
+  window._ceoRendering = true;
 
   const d = window.ceoDashboardData;
   const now = new Date();
@@ -42805,6 +42804,7 @@ function renderCeoDashboard() {
   }
 
   if (window.toast) window.toast("CEO Dashboard loaded", "success");
+  window._ceoRendering = false;
 }
 
 // ── CEO PROGRESS TRACKER ─────────────────────────────────────────
