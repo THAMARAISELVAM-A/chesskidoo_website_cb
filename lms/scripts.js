@@ -42673,10 +42673,18 @@ function renderCeoDashboard() {
     plugins: { legend: { position: "bottom", labels: { color: "#94a3b8", font: { family: "Syne" } } } },
   };
 
+  // Destroy any existing CEO chart instances to prevent "Canvas is already in use"
+  // errors when re-navigating to the CEO dashboard.
+  if (!window.ceoChartInstances) window.ceoChartInstances = {};
+  Object.values(window.ceoChartInstances).forEach((chart) => {
+    try { if (chart && typeof chart.destroy === "function") chart.destroy(); } catch (_) {}
+  });
+  window.ceoChartInstances = {};
+
   // Level Donut
   const lvlCtx = $("ceo-chart-levels");
   if (lvlCtx) {
-    new Chart(lvlCtx.getContext("2d"), {
+    window.ceoChartInstances.levels = new Chart(lvlCtx.getContext("2d"), {
       type: "doughnut",
       data: {
         labels: ["Beginner", "Intermediate", "Advanced"],
@@ -42702,7 +42710,7 @@ function renderCeoDashboard() {
       const mp = allPayments.filter((p) => String(p.payment_date || p.created_at || p.date || "").slice(0, 7) === m);
       revData.push(mp.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0));
     }
-    new Chart(revCtx.getContext("2d"), {
+    window.ceoChartInstances.revenue = new Chart(revCtx.getContext("2d"), {
       type: "line",
       data: { labels: revLabels, datasets: [{ label: "Revenue", data: revData, borderColor: "#fbbf24", backgroundColor: "rgba(251,191,36,0.1)", fill: true, tension: 0.4, pointRadius: 4 }] },
       options: { ...chartCfg, scales: { y: { grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, x: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
@@ -42724,7 +42732,7 @@ function renderCeoDashboard() {
       inData.push(joined);
       outData.push(left);
     }
-    new Chart(ioCtx.getContext("2d"), {
+    window.ceoChartInstances.inout = new Chart(ioCtx.getContext("2d"), {
       type: "bar",
       data: {
         labels: inLabels,
@@ -42744,7 +42752,7 @@ function renderCeoDashboard() {
   // Coach-wise Student Bar
   const csCtx = $("ceo-chart-centers");
   if (csCtx) {
-    new Chart(csCtx.getContext("2d"), {
+    window.ceoChartInstances.coachStudents = new Chart(csCtx.getContext("2d"), {
       type: "bar",
       data: {
         labels: coachStudentSorted.map((c) => c.name),
@@ -42757,7 +42765,7 @@ function renderCeoDashboard() {
   // Fee Ring
   const feeCtx = $("ceo-chart-fees");
   if (feeCtx) {
-    new Chart(feeCtx.getContext("2d"), {
+    window.ceoChartInstances.feeRing = new Chart(feeCtx.getContext("2d"), {
       type: "doughnut",
       data: {
         labels: ["Paid", "Pending", "Overdue"],
