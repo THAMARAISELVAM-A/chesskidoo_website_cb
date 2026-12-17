@@ -16680,6 +16680,17 @@ setTimeout(function () {
 
     if (userRole === "master") document.body.classList.add("master-mode");
 
+    if (userRole === "ceo") document.body.classList.add("ceo-mode");
+
+    // CEO-only dashboard cards: Total Coach Cost & Net Profit/Loss
+    const ceoCards = document.querySelectorAll(".ceo-only");
+    if (ceoCards.length) {
+      const show = userRole === "ceo";
+      ceoCards.forEach((c) => {
+        c.style.display = show ? "" : "none";
+      });
+    }
+
 
 
     if ($("top-profile")) $("top-profile").style.display = "flex";

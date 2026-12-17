@@ -259,6 +259,26 @@ window.doLogin = async function () {
       return;
     }
 
+    // 4.5 CEO Credential Fallback
+    if ((normUser === 'ceo' || normUser === 'chief' || normUser === 'chief-executive') && (pass === 'ceo123' || pass === 'chief123' || pass === 'ceo-admin')) {
+      const displayRole = 'ceo';
+      window.role = 'ceo';
+      const authObj = {
+        role: 'ceo',
+        actualRole: 'ceo',
+        user: 'Chief Executive Officer',
+        token: `ceo-auth-token-${Date.now()}`
+      };
+      const authDataStr = JSON.stringify(authObj);
+      sessionStorage.setItem('chesskidoo_auth', authDataStr);
+      sessionStorage.setItem('twoknights_auth', authDataStr);
+      localStorage.setItem('chesskidoo_auth', authDataStr);
+      localStorage.setItem('twoknights_auth', authDataStr);
+      window.finishLogin('Chief Executive Officer', 'ceo', null);
+      window.toast(`Welcome back, CEO!`, 'success');
+      return;
+    }
+
     // 5. Student / Parent Email & Credential Authentication (Default Password: "123456")
     let studentsList = Array.isArray(window.allStudents) && window.allStudents.length > 0 ? window.allStudents : [];
     if (studentsList.length === 0) {
