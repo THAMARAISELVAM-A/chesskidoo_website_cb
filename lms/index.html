@@ -735,35 +735,6 @@
           </div>
         </div>
 
-        <!-- Progress Tracker -->
-        <div class="ceo-card" style="background:var(--surface2); border:1px solid var(--border); border-radius:16px; padding:0; margin-bottom:24px; overflow:hidden;">
-          <div style="padding:20px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:16px;">
-            <div style="display:flex; align-items:center; gap:10px;">
-              <div style="font-size:20px;">📈</div>
-              <div>
-                <div style="font-family:var(--font-head);font-weight:800;font-size:16px;color:var(--gold);letter-spacing:-0.5px;">Progress Tracker</div>
-                <div style="font-size:11px;color:var(--ivory-dim);">Track new students, updates, coach changes, fees &amp; all activity</div>
-              </div>
-            </div>
-            <div class="ceo-progress-filters" style="display:flex; gap:10px; align-items:center;">
-              <select id="ceo-prog-type-filter" style="padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--ivory);font-size:11px;">
-                <option value="all">All Activity Types</option>
-                <option value="student">Student</option>
-                <option value="coach">Coach</option>
-                <option value="payment">Payment / Fee</option>
-                <option value="attendance">Attendance</option>
-                <option value="batch">Batch</option>
-                <option value="event">Event</option>
-              </select>
-              <input type="date" id="ceo-prog-date-filter" style="padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--ivory);font-size:11px;">
-              <button class="btn btn-gold btn-sm" onclick="window.refreshCeoProgressTracker && window.refreshCeoProgressTracker()" style="padding:6px 14px;font-size:11px;">Refresh</button>
-            </div>
-          </div>
-          <div class="ceo-progress-list" id="ceo-progress-list" style="max-height:420px; overflow-y:auto; border-top:1px solid var(--border);">
-            <div style="text-align:center; padding:40px 10px; color:var(--ivory-dim); font-size:13px;">No recent activity</div>
-          </div>
-        </div>
-
         <!-- Footer Ribbon -->
         <div class="ceo-footer-ribbon">
           <div class="ceo-ribbon-track">

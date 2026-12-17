@@ -42968,13 +42968,6 @@ window.refreshCeoProgressTracker = function () {
   if (window.toast) window.toast("Progress tracker refreshed", "info");
 };
 
-// Call it when the CEO dashboard renders
-const _origRenderCeoDashboard = window.renderCeoDashboard;
-window.renderCeoDashboard = function () {
-  _origRenderCeoDashboard();
-  renderCeoProgressTracker();
-};
-
 function drawCircularProgress(canvasId, percent, color) {
   const canvas = $(canvasId);
   if (!canvas) return;
