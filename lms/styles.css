@@ -1058,7 +1058,8 @@ body.ceo-mode .page.admin-only.active { display: block !important; }
 /* CEO oversight only — operational manager pages are for coaches/admins.
    CEO sees summary widgets on the dashboard instead of full manager UI. */
 body.ceo-mode #nav-attendance,
-body.ceo-mode #nav-homework { display: none !important; }
+body.ceo-mode #nav-homework,
+body.ceo-mode #nav-dash { display: none !important; }
 body.admin-mode .page.ceo-only,
 body.coach-mode .page.ceo-only,
 body.parent-mode .page.ceo-only { display: none !important; }
