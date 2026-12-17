@@ -1432,6 +1432,62 @@ body.ceo-mode .page { background: transparent; }
 
 @keyframes ceoRibbonScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
 
+@keyframes ceoRibbonScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+
+/* ════════════════════════════════════════════════════════════════
+   CEO Progress Tracker
+   ════════════════════════════════════════════════════════════════ */
+.ceo-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.ceo-progress-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ceo-progress-item:last-child { border-bottom: none; }
+.ceo-progress-item:hover { background: rgba(255,255,255,0.03); }
+.ceo-progress-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ceo-progress-type-student { background: rgba(96,165,250,0.12); color: #60a5fa; border: 1px solid rgba(96,165,250,0.25); }
+.ceo-progress-type-coach { background: rgba(167,139,250,0.12); color: #a78bfa; border: 1px solid rgba(167,139,250,0.25); }
+.ceo-progress-type-payment { background: rgba(251,191,36,0.12); color: #fbbf24; border: 1px solid rgba(251,191,36,0.25); }
+.ceo-progress-type-attendance { background: rgba(52,211,153,0.12); color: #34d399; border: 1px solid rgba(52,211,153,0.25); }
+.ceo-progress-type-batch { background: rgba(139,92,246,0.12); color: #8b5cf6; border: 1px solid rgba(139,92,246,0.25); }
+.ceo-progress-type-event { background: rgba(248,113,113,0.12); color: #f87171; border: 1px solid rgba(248,113,113,0.25); }
+.ceo-progress-detail { flex: 1; min-width: 0; color: #e2e8f0; }
+.ceo-progress-detail strong { color: #f1f5f9; }
+.ceo-progress-meta {
+  color: #94a3b8;
+  font-size: 10.5px;
+  margin-top: 2px;
+  display: block;
+}
+.ceo-progress-time {
+  color: #64748b;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* ── TOAST NOTIFICATIONS ── */
 #toast-container { position: fixed; bottom: 28px; right: 28px; z-index: 5000; display: flex; flex-direction: column; gap: 10px; }
 .toast { padding: 13px 20px; border-radius: 10px; font-size: 14px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,0.35); animation: slideIn 0.3s ease; display: flex; align-items: center; gap: 10px; backdrop-filter: blur(10px); }

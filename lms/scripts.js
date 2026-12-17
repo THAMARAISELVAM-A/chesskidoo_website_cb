@@ -42537,6 +42537,11 @@ function getStudentLevelName(s) {
 }
 
 function renderCeoDashboard() {
+  // Guard against duplicate/rapid re-renders (e.g. multiple setPage popstate events)
+  const nowTs = Date.now();
+  if (window._ceoLastRenderTs && nowTs - window._ceoLastRenderTs < 800) return;
+  window._ceoLastRenderTs = nowTs;
+
   const d = window.ceoDashboardData;
   const now = new Date();
   const monthStr = getCurrentMonthStr();
@@ -42801,6 +42806,144 @@ function renderCeoDashboard() {
 
   if (window.toast) window.toast("CEO Dashboard loaded", "success");
 }
+
+// ── CEO PROGRESS TRACKER ─────────────────────────────────────────
+// Renders recent activity from audit logs (students, coaches, payments,
+// attendance, batches, events) with type + date/time filtering.
+
+const PROGRESS_TYPE_MAP = {
+  students: "student",
+  student: "student",
+  coaches: "coach",
+  coach: "coach",
+  payments: "payment",
+  payment: "payment",
+  attendance: "attendance",
+  batches: "batch",
+  batch: "batch",
+  events: "event",
+  event: "event",
+};
+
+const PROGRESS_TYPE_LABELS = {
+  student: "Student",
+  coach: "Coach",
+  payment: "Payment / Fee",
+  attendance: "Attendance",
+  batch: "Batch",
+  event: "Event",
+};
+
+const PROGRESS_TYPE_ICONS = {
+  student: "👨‍🎓",
+  coach: "👨‍🏫",
+  payment: "💰",
+  attendance: "📋",
+  batch: "👥",
+  event: "🏆",
+};
+
+function renderCeoProgressTracker() {
+  const listEl = $("ceo-progress-list");
+  if (!listEl) return;
+
+  const typeFilter = $("ceo-prog-type-filter") ? $("ceo-prog-type-filter").value : "all";
+  const dateFilter = $("ceo-prog-date-filter") ? $("ceo-prog-date-filter").value : "";
+
+  let logs = [];
+  try {
+    logs = JSON.parse(localStorage.getItem("audit_logs") || "[]");
+  } catch (_) {
+    logs = [];
+  }
+
+  if (!Array.isArray(logs)) logs = [];
+
+  // Newest first
+  logs = logs.slice().sort((a, b) => {
+    const ta = new Date(a.timestamp || 0).getTime();
+    const tb = new Date(b.timestamp || 0).getTime();
+    return tb - ta;
+  });
+
+  // Filter by type
+  if (typeFilter && typeFilter !== "all") {
+    logs = logs.filter((l) => {
+      const t = PROGRESS_TYPE_MAP[String(l.table_name || l.table || "").toLowerCase()];
+      return t === typeFilter;
+    });
+  }
+
+  // Filter by date (datetime-local gives "YYYY-MM-DDTHH:MM")
+  if (dateFilter) {
+    const filterDate = dateFilter.slice(0, 16); // "YYYY-MM-DDTHH:MM"
+    logs = logs.filter((l) => {
+      const ts = l.timestamp || "";
+      return ts.slice(0, 16) === filterDate;
+    });
+  }
+
+  if (logs.length === 0) {
+    listEl.innerHTML = `<div style="text-align:center; padding:40px 10px; color:var(--ivory-dim); font-size:13px;">No recent activity</div>`;
+    return;
+  }
+
+  listEl.innerHTML = logs.map((l) => {
+    const rawType = String(l.table_name || l.table || "").toLowerCase();
+    const type = PROGRESS_TYPE_MAP[rawType] || "activity";
+    const label = PROGRESS_TYPE_LABELS[type] || "Activity";
+    const icon = PROGRESS_TYPE_ICONS[type] || "📝";
+    const action = String(l.action || "updated").toLowerCase();
+    const recordId = l.record_id || l.recordId || "";
+    const user = l.user_name || l.user || "system";
+    const ts = l.timestamp || "";
+    const dt = ts ? new Date(ts) : null;
+    const dateStr = dt ? dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+    const timeStr = dt ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
+
+    let detail = "";
+    if (action.includes("insert") || action.includes("create") || action.includes("add")) {
+      detail = `New ${label} added`;
+    } else if (action.includes("update") || action.includes("edit") || action.includes("modify")) {
+      detail = `${label} details updated`;
+    } else if (action.includes("delete") || action.includes("remove")) {
+      detail = `${label} removed`;
+    } else if (action.includes("pay") || action.includes("fee")) {
+      detail = `Fee payment recorded`;
+    } else {
+      detail = `${label} ${action}`;
+    }
+    if (recordId) detail += ` (ID: ${recordId})`;
+
+    return `
+      <div class="ceo-progress-item">
+        <div class="ceo-progress-type-badge ceo-progress-type-${type}">
+          ${icon} ${label}
+        </div>
+        <div class="ceo-progress-detail">
+          ${escapeHtml(detail)}
+          <span class="ceo-progress-meta">by ${escapeHtml(user)}</span>
+        </div>
+        <div class="ceo-progress-time">
+          ${dateStr} ${timeStr}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+window.renderCeoProgressTracker = renderCeoProgressTracker;
+window.refreshCeoProgressTracker = function () {
+  renderCeoProgressTracker();
+  if (window.toast) window.toast("Progress tracker refreshed", "info");
+};
+
+// Call it when the CEO dashboard renders
+const _origRenderCeoDashboard = window.renderCeoDashboard;
+window.renderCeoDashboard = function () {
+  _origRenderCeoDashboard();
+  renderCeoProgressTracker();
+};
 
 function drawCircularProgress(canvasId, percent, color) {
   const canvas = $(canvasId);
