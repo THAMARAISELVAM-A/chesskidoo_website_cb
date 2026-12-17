@@ -19229,7 +19229,7 @@ setTimeout(function () {
 
       let studs =
 
-        role === "admin" || role === "master"
+        role === "admin" || role === "master" || role === "ceo"
 
           ? (allStudents || window.allStudents || [])
 
@@ -19325,7 +19325,7 @@ setTimeout(function () {
 
         console.warn("[renderStudents] Base filter removed all students, falling back to unfiltered list.");
 
-        studs = role === "admin" || role === "master"
+        studs = role === "admin" || role === "master" || role === "ceo"
 
           ? (allStudents || window.allStudents || [])
 
@@ -19341,7 +19341,7 @@ setTimeout(function () {
 
       // Apply UI Filters
 
-      if (role === "admin" || role === "master" || role === "coach") {
+      if (role === "admin" || role === "master" || role === "ceo" || role === "coach") {
 
         const fSearch = ($("f-search")?.value || "").toLowerCase().trim();
 
