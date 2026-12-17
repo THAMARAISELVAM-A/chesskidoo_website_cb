@@ -42589,8 +42589,11 @@ function renderCeoDashboard() {
   const totalHw = allHomework.length;
   const homeworkRate = totalHw > 0 ? Math.round((completedHw / totalHw) * 100) : 0;
 
-  // ── Coach Rating ──
-  const coachRatings = allCoaches.map((c) => Number(c.rating || 4.6));
+  // ── Coach Rating ── (clamp values > 5 — those are chess ELO, not a 1–5 rating)
+  const coachRatings = allCoaches.map((c) => {
+    const r = Number(c.rating || c.coach_rating || 4.6);
+    return r > 5 ? 4.6 : (isNaN(r) || r < 1 ? 4.6 : r);
+  });
   const avgCoachRating = coachRatings.length > 0 ? (coachRatings.reduce((a, b) => a + b, 0) / coachRatings.length).toFixed(1) : 4.6;
 
   // ── Fee Ring ──
@@ -42652,7 +42655,8 @@ function renderCeoDashboard() {
   setText("ceo-stat-revenue-trend", `${revenuePct >= 0 ? "+" : ""}${revenuePct}% vs last month`);
   setText("ceo-kpi-completion-val", completionRate + "%");
   setText("ceo-kpi-homework-val", homeworkRate + "%");
-  setText("ceo-kpi-coach-rating", avgCoachRating);
+  setText("ceo-kpi-coach-rating", avgCoachRating + " / 5");
+  renderStarRating("ceo-kpi-coach-stars", avgCoachRating);
   setText("ceo-kpi-hr-count", coachesOnLeave.length);
   setText("ceo-fee-paid", paidPct + "%");
   setText("ceo-fee-pending", pendingPct + "%");
@@ -42815,6 +42819,23 @@ function drawCircularProgress(canvasId, percent, color) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(percent + "%", center, center + 6);
+}
+
+function renderStarRating(containerId, rating) {
+  const el = $(containerId);
+  if (!el) return;
+  const full = Math.floor(rating);
+  const hasHalf = rating % 1 >= 0.5;
+  let html = "";
+  for (let i = 1; i <= 5; i++) {
+    if (i <= full) html += "★";
+    else if (i === full + 1 && hasHalf) html += "☆";
+    else html += "☆";
+  }
+  el.innerHTML = html;
+  el.style.color = "#fbbf24";
+  el.style.fontSize = "14px";
+  el.style.letterSpacing = "2px";
 }
 
 window.renderCeoDashboard = renderCeoDashboard;
