@@ -1056,7 +1056,6 @@ body.coach-mode .page.ceo-only,
 body.parent-mode .page.ceo-only { display: none !important; }
 body.ceo-mode .page.admin-only,
 body.ceo-mode .page.admin-only.active { display: none !important; }
-body.ceo-mode .nav-item.admin-only { display: none !important; }
 .page { display: none; animation: fadeUp 0.4s ease; }
 .page.active { display: block; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }

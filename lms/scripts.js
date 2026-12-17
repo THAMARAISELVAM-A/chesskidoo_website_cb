@@ -42635,7 +42635,7 @@ function renderCeoDashboard() {
   const coachStudentSorted = Object.entries(coachStudentMap)
     .map(([cid, count]) => {
       const coach = allCoaches.find((c) => String(c.id) === cid || String(c.coach_id) === cid);
-      return { name: coach ? (c.name || c.full_name || "Unknown Coach") : "Unassigned", count };
+      return { name: coach ? (coach.name || coach.full_name || "Unknown Coach") : "Unassigned", count };
     })
     .sort((a, b) => b.count - a.count)
     .slice(0, 10);
