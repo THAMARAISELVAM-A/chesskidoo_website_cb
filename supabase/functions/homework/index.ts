@@ -126,19 +126,31 @@ Deno.serve(async (req) => {
       }
 
        const assignments = await getAllAssignments();
-       const assignmentsWithRecipients = [];
-       for (const a of (assignments || [])) {
-         if (a.target_type === 'all') {
-           const { count } = await supabase.from('students').select('id', { count: 'exact', head: true }).in('status', ['active', 'pending']);
-           assignmentsWithRecipients.push({ ...a, recipient_count: count || 0 });
-         } else if (a.target_type === 'batch' && a.batch_id) {
-           const { data: batch } = await supabase.from('batches').select('student_ids').eq('id', a.batch_id).single();
-           const ids = batch?.student_ids || [];
-           assignmentsWithRecipients.push({ ...a, recipient_count: Array.isArray(ids) ? ids.length : 0 });
-         } else {
-           assignmentsWithRecipients.push({ ...a, recipient_count: 1 });
+       // Pre-fetch the recipient lookups once instead of issuing one query per
+       // assignment (200 assignments meant 200 sequential REST round-trips).
+       let activeStudentRecipientCount = 0;
+       let batchStudentCounts = new Map<string, number>();
+       const needsAllCount = assignments.some((a: any) => a.target_type === 'all');
+       const needsBatchCounts = assignments.some((a: any) => a.target_type === 'batch' && a.batch_id);
+       if (needsAllCount) {
+         const { count } = await supabase.from('students').select('id', { count: 'exact', head: true }).in('status', ['active', 'pending']);
+         activeStudentRecipientCount = count || 0;
+       }
+       if (needsBatchCounts) {
+         const { data: batches } = await supabase.from('batches').select('id, student_ids');
+         for (const b of (batches || []) as Array<Record<string, unknown>>) {
+           const ids = b.student_ids;
+           batchStudentCounts.set(String(b.id), Array.isArray(ids) ? ids.length : 0);
          }
        }
+       const assignmentsWithRecipients = (assignments || []).map((a: any) => {
+         if (a.target_type === 'all') {
+           return { ...a, recipient_count: activeStudentRecipientCount };
+         } else if (a.target_type === 'batch' && a.batch_id) {
+           return { ...a, recipient_count: batchStudentCounts.get(String(a.batch_id)) || 0 };
+         }
+         return { ...a, recipient_count: 1 };
+       });
 
        if (headerStudentId && isUuid(headerStudentId)) {
          const { data: submissions, error: subError } = await supabase

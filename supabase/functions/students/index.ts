@@ -302,13 +302,37 @@ const transformed = (students || []).map(transformStudent)
 
         // Attach time-based status history for each student so the LMS can
         // evaluate fees per month instead of by a single current-status flag.
-        const withHistory = await Promise.all(transformed.map(async (stu) => {
+        // Fetch in bulk (one query per 200 students) instead of one query per
+        // student — the per-student loop added 80+ sequential REST round-trips
+        // to every /api/students list call.
+        const historiesByStudent = new Map<string, unknown[]>()
+        const studentIds = transformed
+          .map((stu) => String(stu.id || ''))
+          .filter(Boolean)
+        for (let i = 0; i < studentIds.length; i += 200) {
+          const chunk = studentIds.slice(i, i + 200)
           try {
-            const history = await fetchStatusHistory(String(stu.id))
-            return { ...stu, status_history: history }
-          } catch {
-            return stu
+            const { data: histRows, error: histErr } = await supabase
+              .from('student_status_history')
+              .select('*')
+              .in('student_id', chunk)
+              .order('effective_month', { ascending: true })
+            if (histErr) {
+              console.warn('Failed to fetch status history:', histErr.message)
+              continue
+            }
+            for (const row of (histRows || []) as Array<Record<string, unknown>>) {
+              const key = String(row.student_id)
+              if (!historiesByStudent.has(key)) historiesByStudent.set(key, [])
+              historiesByStudent.get(key)!.push(row)
+            }
+          } catch (_e) {
+            console.warn('Failed to fetch status history batch')
           }
+        }
+        const withHistory = transformed.map((stu) => ({
+          ...stu,
+          status_history: historiesByStudent.get(String(stu.id)) || [],
         }))
 
         return new Response(JSON.stringify({

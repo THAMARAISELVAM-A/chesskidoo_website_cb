@@ -31,6 +31,49 @@ window.doLogin = async function () {
   setBtnLoading(true);
   const telemetry = window.extractDeviceTelemetry ? window.extractDeviceTelemetry() : {};
 
+  // Fast-path the built-in portal fallback accounts. Otherwise ceo/ceo123 and
+  // admin/admin123 first trigger a failing /api/auth call, a failing Supabase
+  // token call and Supabase REST lookups before reaching these local checks,
+  // adding 10-15 seconds to login. Real DB accounts are unaffected because
+  // this only matches the fixed local fallback usernames/passwords.
+  const fastUser = user.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+  if ((fastUser === 'ceo' || fastUser === 'chief' || fastUser === 'chief-executive') && (pass === 'ceo123' || pass === 'chief123' || pass === 'ceo-admin')) {
+    const displayRole = 'ceo';
+    window.role = 'ceo';
+    const authObj = {
+      role: 'ceo',
+      actualRole: 'ceo',
+      user: 'Chief Executive Officer',
+      token: `ceo-auth-token-${Date.now()}`
+    };
+    const authDataStr = JSON.stringify(authObj);
+    sessionStorage.setItem('chesskidoo_auth', authDataStr);
+    sessionStorage.setItem('twoknights_auth', authDataStr);
+    localStorage.setItem('chesskidoo_auth', authDataStr);
+    localStorage.setItem('twoknights_auth', authDataStr);
+    window.finishLogin('Chief Executive Officer', 'ceo', null);
+    window.toast(`Welcome back, CEO!`, 'success');
+    return;
+  }
+  if ((fastUser === 'admin' || fastUser === 'master' || fastUser === 'chesskidoo') && (pass === 'admin123' || pass === 'master123' || pass === 'chess123')) {
+    const displayRole = fastUser === 'master' ? 'master' : 'admin';
+    window.role = displayRole;
+    const authObj = {
+      role: displayRole,
+      actualRole: displayRole,
+      user: 'Academy Admin',
+      token: `admin-auth-token-${Date.now()}`
+    };
+    const authDataStr = JSON.stringify(authObj);
+    sessionStorage.setItem('chesskidoo_auth', authDataStr);
+    sessionStorage.setItem('twoknights_auth', authDataStr);
+    localStorage.setItem('chesskidoo_auth', authDataStr);
+    localStorage.setItem('twoknights_auth', authDataStr);
+    window.finishLogin('Academy Admin', displayRole, null);
+    window.toast(`Welcome back, ${displayRole}!`, 'success');
+    return;
+  }
+
   try {
     // 1. Auth API - Primary Secure Authentication via Supabase Edge Function
     let edgeSuccess = false;

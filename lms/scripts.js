@@ -14327,11 +14327,79 @@
 
 
 
+        const coachesReq = apiCall("/api/coaches");
+
+        const studentsReq = apiCall("/api/students?limit=1000");
+
+        // Paint the Coaches / Students pages as soon as those two core
+
+        // responses land instead of blocking them on all 12 sync endpoints.
+
+        (() => {
+
+          let coachesReady = false;
+
+          let studentsReady = false;
+
+          const earlyRenderCore = () => {
+
+            if (!coachesReady || !studentsReady) return;
+
+            try {
+
+              const active = document.querySelector(".page.active")?.id;
+
+              if (active === "page-coach-mgmt") renderCoachMgmt();
+
+              else if (active === "page-stud") renderStudents();
+
+            } catch (_) {}
+
+          };
+
+          const bindCore = (promise, setter, mark) => {
+
+            try {
+
+              promise.then(async (res) => {
+
+                if (!res || !res.ok) return;
+
+                try {
+
+                  const d = await res.clone().json();
+
+                  const list = d && d.data ? d.data : d;
+
+                  if (Array.isArray(list) && list.length > 0) {
+
+                    setter(list);
+
+                    mark();
+
+                    earlyRenderCore();
+
+                  }
+
+                } catch (_) {}
+
+              }).catch(() => {});
+
+            } catch (_) {}
+
+          };
+
+          bindCore(coachesReq, (list) => { allCoaches = list; window.allCoaches = allCoaches; }, () => { coachesReady = true; });
+
+          bindCore(studentsReq, (list) => { allStudents = list; window.allStudents = allStudents; }, () => { studentsReady = true; });
+
+        })();
+
         const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10, res11, res12] = await Promise.all([
 
-          apiCall("/api/coaches"),
+          coachesReq,
 
-          apiCall("/api/students?limit=1000"),
+          studentsReq,
 
           apiCall("/api/attendance"),
 
@@ -22755,9 +22823,19 @@ due_date: (function () {
 
     if (!allCoaches || allCoaches.length === 0) {
 
-      grid.innerHTML =
+      if (isLoadingData || !dataCache || !dataCache.timestamp) {
 
-        '<div class="empty-state" style="grid-column: 1/-1;"><span class="empty-icon">👨‍🏫</span><p>No coaches found in the academy</p></div>';
+        grid.innerHTML =
+
+          '<div class="loading-state" style="grid-column: 1/-1;"><span class="spinner"></span> Loading coaches…</div>';
+
+      } else {
+
+        grid.innerHTML =
+
+          '<div class="empty-state" style="grid-column: 1/-1;"><span class="empty-icon">👨‍🏫</span><p>No coaches found in the academy</p></div>';
+
+      }
 
       return;
 
