@@ -32,7 +32,7 @@
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
   <link href="/lms/fonts/fonts.css" rel="stylesheet"/>
-  <link rel="stylesheet" href="/lms/styles.css?v=20261218a"/>
+  <link rel="stylesheet" href="/lms/styles.css?v=20261218b"/>
 
    <!-- Local Libraries (self-hosted) -->
    <script src="/lms/lib/chess.min.js"></script>
@@ -154,8 +154,10 @@
     <!-- CEO items appear first for CEO login -->
     <div class="nav-section-label ceo-only" style="padding:14px 14px 6px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--gold); opacity:.8;">CEO Command Center</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-dash" onclick="setPage('ceo-dash')"><span class="ico">♔</span> CEO Dashboard</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-performance" onclick="setPage('ceo-performance')"><span class="ico">🎯</span> Performance</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-progress" onclick="setPage('ceo-progress')"><span class="ico">📈</span> Progress Tracker</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-centers" onclick="setPage('ceo-centers')"><span class="ico">🏫</span> Centers</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-staff" onclick="setPage('ceo-staff')"><span class="ico">👥</span> Staff &amp; Departments</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-reports" onclick="setPage('exp')"><span class="ico">📊</span> Financial Report</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-export" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()"><span class="ico">📤</span> Export Academy Data</div>
 
@@ -905,6 +907,315 @@
         <div style="display:flex;gap:10px;">
           <button class="btn btn-outline" style="flex:1" onclick="closeModal('confirm-delete-center-modal')">Cancel</button>
           <button class="btn btn-danger" style="flex:1" onclick="confirmDeleteCenter()">Deactivate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Performance Center (Coach, Student & Center-wise Performance) -->
+    <div id="page-ceo-performance" class="page admin-only ceo-only">
+      <div class="ceo-perf-page">
+        <div class="ceo-perf-header">
+          <div class="ceo-perf-header-left">
+            <div class="ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
+            <div>
+              <div class="ceo-perf-title">Performance Center</div>
+              <div class="ceo-perf-subtitle">Coach, student &amp; center-wise performance — attendance, homework and admin feedback</div>
+            </div>
+          </div>
+          <div class="ceo-perf-controls">
+            <select id="perf-period" onchange="window.renderCeoPerformancePage()" title="Period">
+              <option value="30">Last 30 Days</option>
+              <option value="90" selected>Last 90 Days</option>
+              <option value="all">All Time</option>
+            </select>
+            <select id="perf-center" onchange="window.renderCeoPerformancePage()" title="Center filter">
+              <option value="">All Centers</option>
+            </select>
+            <button class="btn btn-gold" onclick="window.refreshCeoPerformancePage()" style="padding:10px 18px;">Refresh</button>
+          </div>
+        </div>
+
+        <div class="ceo-perf-kpis">
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">📋</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Attendance Rate</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-attendance">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-attendance-sub">Period average</div>
+            </div>
+          </div>
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">📚</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Homework Completion</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-homework">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-homework-sub">Submitted vs assigned</div>
+            </div>
+          </div>
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">👨‍🏫</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Avg Coach Score</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-coach">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-coach-sub">Coaches rated</div>
+            </div>
+          </div>
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">👨‍🎓</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Avg Student Score</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-student">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-student-sub">Students rated</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ceo-perf-tabs" id="ceo-perf-tabs">
+          <button class="ceo-perf-tab active" data-tab="centers" onclick="window.switchCeoPerfTab('centers')">🏫 Center-wise</button>
+          <button class="ceo-perf-tab" data-tab="coaches" onclick="window.switchCeoPerfTab('coaches')">👨‍🏫 Coaches</button>
+          <button class="ceo-perf-tab" data-tab="students" onclick="window.switchCeoPerfTab('students')">👨‍🎓 Students</button>
+        </div>
+
+        <div id="ceo-perf-content" class="ceo-perf-content">
+          <div class="ceo-perf-empty">Loading performance data…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Coach Admin Feedback Modal -->
+    <div class="modal" id="coach-feedback-modal">
+      <div class="modal-box" style="max-width:500px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="coach-feedback-title">Coach Feedback</div>
+          <button class="close-btn" onclick="closeModal('coach-feedback-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="cf-coach-id">
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Admin Rating <span style="color:var(--danger)">*</span></label>
+          <select id="cf-rating" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+            <option value="5">★★★★★  5 - Excellent</option>
+            <option value="4">★★★★☆  4 - Good</option>
+            <option value="3">★★★☆☆  3 - Average</option>
+            <option value="2">★★☆☆☆  2 - Below Average</option>
+            <option value="1">★☆☆☆☆  1 - Poor</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Comments</label>
+          <textarea id="cf-comments" rows="3" placeholder="Feedback about this coach's performance..." style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div id="cf-history" style="max-height:180px;overflow-y:auto;margin-bottom:14px;"></div>
+        <div style="display:flex;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('coach-feedback-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="window.saveCoachFeedback()">Save Feedback</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Staff & Departments -->
+    <div id="page-ceo-staff" class="page admin-only ceo-only">
+      <div class="ceo-staff-page">
+        <div class="ceo-staff-header">
+          <div class="ceo-perf-header-left">
+            <div class="ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
+            <div>
+              <div class="ceo-perf-title">Staff &amp; Departments</div>
+              <div class="ceo-perf-subtitle">Manage employees and departments — add or remove staff for Development, Social Media, Marketing and more</div>
+            </div>
+          </div>
+          <div class="ceo-staff-header-actions">
+            <button class="btn btn-outline-grey" onclick="window.openDepartmentModal()" style="padding:10px 16px;">＋ Department</button>
+            <button class="btn btn-gold" onclick="window.openStaffModal()" style="padding:10px 16px;">＋ Add Employee</button>
+          </div>
+        </div>
+
+        <div class="ceo-staff-section">
+          <div class="ceo-staff-section-title">Departments <span class="ceo-count-pill" id="dept-count-badge">0</span></div>
+          <div class="ceo-dept-grid" id="ceo-dept-grid"></div>
+        </div>
+
+        <div class="ceo-staff-section">
+          <div class="ceo-staff-section-title-row">
+            <div class="ceo-staff-section-title">Employees <span class="ceo-count-pill" id="staff-count-badge">0</span></div>
+            <div class="ceo-staff-filters">
+              <select id="staff-dept-filter" onchange="window.renderCeoStaffTable()">
+                <option value="">All Departments</option>
+              </select>
+              <select id="staff-status-filter" onchange="window.renderCeoStaffTable()">
+                <option value="">All Status</option>
+                <option value="active">Active</option>
+                <option value="on_leave">On Leave</option>
+                <option value="inactive">Inactive</option>
+              </select>
+              <input type="text" id="staff-search" placeholder="Search name, emp ID, role..." oninput="window.renderCeoStaffTable()">
+            </div>
+          </div>
+          <div class="ceo-staff-table-wrap">
+            <table class="ceo-perf-table" id="ceo-staff-table">
+              <thead>
+                <tr>
+                  <th>Emp ID</th>
+                  <th>Name</th>
+                  <th>Designation</th>
+                  <th>Department</th>
+                  <th>Contact</th>
+                  <th>Salary</th>
+                  <th>Joined</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ceo-staff-tbody">
+                <tr><td colspan="9" style="text-align:center;padding:30px;color:#94a3b8;">Loading employees…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Department Modal -->
+    <div class="modal" id="department-modal">
+      <div class="modal-box" style="max-width:460px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="department-modal-title">Add Department</div>
+          <button class="close-btn" onclick="closeModal('department-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="dept-modal-id">
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Department Name <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="dept-name" placeholder="e.g. Development, Social Media, Marketing" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Description</label>
+          <textarea id="dept-description" rows="2" placeholder="What this department handles..." style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Status</label>
+          <select id="dept-status" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('department-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="window.saveDepartment()">Save Department</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Staff (Employee) Modal -->
+    <div class="modal" id="staff-modal">
+      <div class="modal-box" style="max-width:620px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="staff-modal-title">Add Employee</div>
+          <button class="close-btn" onclick="closeModal('staff-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="staff-modal-id">
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Full Name <span style="color:var(--danger)">*</span></label>
+            <input type="text" id="staff-name" placeholder="e.g. Arun Kumar">
+          </div>
+          <div class="form-group">
+            <label>Employee ID</label>
+            <input type="text" id="staff-emp-id" readonly placeholder="Auto-generated (EMP-XXX)" style="opacity:0.8;">
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" id="staff-email" placeholder="name@chesskidoo.com">
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input type="tel" id="staff-phone" placeholder="10-digit phone">
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Department</label>
+            <select id="staff-department">
+              <option value="">Select Department</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Designation / Role</label>
+            <input type="text" id="staff-designation" list="designation-options" placeholder="e.g. Coach, Developer, Social Media Manager">
+            <datalist id="designation-options">
+              <option value="Coach"></option>
+              <option value="Developer"></option>
+              <option value="Social Media Manager"></option>
+              <option value="Marketing Executive"></option>
+              <option value="Content Writer"></option>
+              <option value="Designer"></option>
+              <option value="Administrator"></option>
+              <option value="HR"></option>
+              <option value="Finance"></option>
+            </datalist>
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Salary (₹ / month)</label>
+            <input type="number" id="staff-salary" min="0" placeholder="e.g. 25000">
+          </div>
+          <div class="form-group">
+            <label>Join Date</label>
+            <input type="date" id="staff-join-date">
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Status</label>
+            <select id="staff-status">
+              <option value="active">Active</option>
+              <option value="on_leave">On Leave</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Linked Coach Profile (for coaches)</label>
+            <select id="staff-linked-coach">
+              <option value="">None</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:12px;">
+          <label>Notes</label>
+          <textarea id="staff-notes" rows="2" placeholder="Optional notes..." style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--ivory-dim);">
+          <input type="checkbox" id="staff-is-coach">
+          <label for="staff-is-coach" style="cursor:pointer;">This employee is also a coach (kept in both staff &amp; coach records)</label>
+        </div>
+        <div style="display:flex;gap:10px;border-top:1px solid var(--border);padding-top:14px;margin-top:16px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('staff-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="window.saveStaff()">Save Employee</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Department Modal -->
+    <div class="modal" id="confirm-delete-department-modal">
+      <div class="modal-box" style="max-width:400px;">
+        <div class="modal-title" style="color:var(--danger);">Deactivate Department</div>
+        <div class="modal-sub" style="margin-bottom:20px;color:var(--ivory-dim);">Are you sure you want to deactivate <strong id="delete-dept-name" style="color:var(--ivory)"></strong>? It will be marked inactive; existing employees stay linked.</div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('confirm-delete-department-modal')">Cancel</button>
+          <button class="btn btn-danger" style="flex:1" onclick="window.confirmDeleteDepartment()">Deactivate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Deactivate Staff Modal -->
+    <div class="modal" id="confirm-delete-staff-modal">
+      <div class="modal-box" style="max-width:400px;">
+        <div class="modal-title" style="color:var(--danger);">Deactivate Employee</div>
+        <div class="modal-sub" style="margin-bottom:20px;color:var(--ivory-dim);">Are you sure you want to deactivate <strong id="delete-staff-name" style="color:var(--ivory)"></strong>? They will be marked inactive but their record stays in the database.</div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('confirm-delete-staff-modal')">Cancel</button>
+          <button class="btn btn-danger" style="flex:1" onclick="window.confirmDeleteStaff()">Deactivate</button>
         </div>
       </div>
     </div>
@@ -5394,7 +5705,7 @@
       <script src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
       <script src="/lms/js/access.js?v=1.9&t=20260730b"></script>
       <script src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
-      <script src="/lms/scripts.js?v=20261218a" charset="utf-8"></script>
+      <script src="/lms/scripts.js?v=20261218b" charset="utf-8"></script>
       <script src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
       <script src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
       <script src="/lms/js/expenditures.js?v=1.1&t=20260601d" charset="utf-8"></script>

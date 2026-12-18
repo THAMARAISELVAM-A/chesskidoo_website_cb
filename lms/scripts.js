@@ -43390,6 +43390,1185 @@ window.confirmDeleteCenter = async function () {
   deleteCenterId = null;
 };
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// CEO PERFORMANCE CENTER — center-wise, coach & student performance
+// ═══════════════════════════════════════════════════════════════════════════════
+window._ceoPerfState = {
+  loaded: false,
+  tab: "centers",
+  students: [],
+  coaches: [],
+  attendance: [],
+  homework: [],
+  submissions: [],
+  payments: [],
+  centers: [],
+  feedback: [],
+};
+
+function _escAttr(v) {
+  return escapeHtml(String(v == null ? "" : v)).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function _perfNorm(v) {
+  return String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+}
+function _perfArr(v) {
+  if (!v) return [];
+  if (Array.isArray(v)) return v;
+  if (Array.isArray(v.data)) return v.data;
+  return [];
+}
+async function _perfFetchJson(path) {
+  try {
+    const res = await apiCall(path, { silent: true });
+    if (!res || !res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch (_) {
+    return null;
+  }
+}
+async function _fetchCeoPerfData(force) {
+  const st = window._ceoPerfState;
+  if (st.loaded && !force) return;
+  if (window._ceoPerfFetching) {
+    try { await window._ceoPerfFetching; } catch (_) {}
+    if (!force) return;
+  }
+  const task = (async () => {
+    const [s, c, a, h, sub, p, ce, fb] = await Promise.all([
+      _perfFetchJson("/api/students?limit=1000"),
+      _perfFetchJson("/api/coaches"),
+      _perfFetchJson("/api/attendance"),
+      _perfFetchJson("/api/homework"),
+      _perfFetchJson("/api/homework?view=submissions"),
+      _perfFetchJson("/api/payments?order=payment_date.desc&limit=1000"),
+      _perfFetchJson("/api/centers"),
+      _perfFetchJson("/api/coach-feedback?limit=1000"),
+    ]);
+    const prefer = (api, fallback) => (api !== null && api !== undefined ? _perfArr(api) : (Array.isArray(fallback) ? fallback : []));
+    st.students = prefer(s, window.allStudents);
+    st.coaches = prefer(c, window.allCoaches);
+    st.attendance = prefer(a, window.allAttendance);
+    st.homework = prefer(h, window.allHomework);
+    st.submissions = prefer(sub, st.submissions);
+    st.payments = prefer(p, window.allPayments);
+    st.centers = prefer(ce, window.allCenters);
+    st.feedback = prefer(fb, st.feedback);
+    st.loaded = true;
+  })();
+  window._ceoPerfFetching = task;
+  try { await task; } finally { if (window._ceoPerfFetching === task) window._ceoPerfFetching = null; }
+}
+
+function _perfPeriodCutoff(period) {
+  if (!period || period === "all") return "";
+  const days = parseInt(period, 10) || 30;
+  const d = new Date(Date.now() - (days - 1) * 86400000);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function _perfPct(num, den) {
+  if (!den || den <= 0) return null;
+  return Math.round((num / den) * 1000) / 10;
+}
+function _perfScoreClass(score) {
+  if (score === null || score === undefined) return "none";
+  if (score >= 75) return "high";
+  if (score >= 50) return "mid";
+  return "low";
+}
+function _perfStars(rating) {
+  const r = Math.max(1, Math.min(5, Math.round(Number(rating) || 0)));
+  return "★".repeat(r) + "☆".repeat(5 - r);
+}
+function _perfScoreBadge(score) {
+  if (score === null || score === undefined) return '<span class="ceo-perf-score none">—</span>';
+  return `<span class="ceo-perf-score ${_perfScoreClass(score)}">${score}%</span>`;
+}
+function _perfBar(pct) {
+  if (pct === null || pct === undefined) return "";
+  const cls = pct >= 75 ? "" : (pct >= 50 ? " warn" : " bad");
+  return `<div class="ceo-perf-bar${cls}"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`;
+}
+function _perfAttCell(pct, detail) {
+  if (pct === null || pct === undefined) return '<span class="ceo-perf-muted">—</span>';
+  return `<div style="font-weight:700;color:#f8fafc;">${pct}%</div>${_perfBar(pct)}<div class="ceo-perf-sub">${escapeHtml(detail || "")}</div>`;
+}
+function _perfFeedbackCell(avg, count) {
+  if (!count) return '<span class="ceo-perf-muted">Not rated</span>';
+  return `<div><span class="ceo-perf-stars">${_perfStars(avg)}</span> <span style="font-weight:700;">${Number(avg).toFixed(1)}</span></div><div class="ceo-perf-sub">${count} review${count === 1 ? "" : "s"}</div>`;
+}
+
+function _buildCeoPerfModel() {
+  const st = window._ceoPerfState;
+  const period = $("perf-period") ? $("perf-period").value : "90";
+  const centerFilter = $("perf-center") ? $("perf-center").value : "";
+  const cutoff = _perfPeriodCutoff(period);
+  const inPeriod = (dateVal) => {
+    const ds = String(dateVal || "").slice(0, 10);
+    if (!ds) return !cutoff;
+    return !cutoff || ds >= cutoff;
+  };
+
+  const students = st.students || [];
+  const coaches = st.coaches || [];
+  const attendance = st.attendance || [];
+  const homework = st.homework || [];
+  const submissions = st.submissions || [];
+  const payments = st.payments || [];
+  const centers = st.centers || [];
+  const feedback = st.feedback || [];
+
+  const studentById = new Map();
+  students.forEach((s) => studentById.set(String(s.id), s));
+  const centerById = new Map();
+  centers.forEach((c) => centerById.set(String(c.id), c));
+  const coachById = new Map();
+  const coachByName = new Map();
+  const coachByNameNoSpace = new Map();
+  coaches.forEach((c) => {
+    coachById.set(String(c.id), c);
+    const nm = _perfNorm(c.name || c.full_name || c.fullName);
+    if (nm) {
+      coachByName.set(nm, c);
+      coachByNameNoSpace.set(nm.replace(/\s+/g, ""), c);
+    }
+  });
+
+  const studentCenterId = (s) => {
+    if (!s) return "";
+    if (s.center_id) return String(s.center_id);
+    if (s.center && s.center.id) return String(s.center.id);
+    return "";
+  };
+  const centerNameOf = (cid) => {
+    if (!cid || cid === "__none__") return "Unassigned";
+    const c = centerById.get(String(cid));
+    return c ? (c.name || "Unnamed Center") : String(cid);
+  };
+  const centerMatches = (cid) => {
+    if (!centerFilter) return true;
+    if (centerFilter === "__none__") return !cid;
+    return String(cid || "") === centerFilter;
+  };
+
+  // Legacy attendance/homework ids (e.g. c_yogesh) -> canonical coach UUID via students' coach_id
+  const legacyAlias = new Map();
+  attendance.forEach((a) => {
+    const raw = String(a.coachId || a.coach_id || "").trim();
+    if (!raw) return;
+    const s = studentById.get(String(a.studentId || a.student_id || ""));
+    if (!s) return;
+    const c = coachById.get(String(s.coach_id || ""));
+    if (c) legacyAlias.set(raw, String(c.id));
+  });
+  homework.forEach((h) => {
+    const raw = String(h.created_by || h.coach_id || h.coachId || "").trim();
+    if (!raw || legacyAlias.has(raw) || coachById.has(raw)) return;
+    const nmCoach = coachByName.get(_perfNorm(raw));
+    if (nmCoach) legacyAlias.set(raw, String(nmCoach.id));
+  });
+
+  const resolveCoach = (rawId, rawName, studentId) => {
+    const s = studentId ? studentById.get(String(studentId)) : null;
+    const candidates = [];
+    if (s && s.coach_id) candidates.push(String(s.coach_id));
+    if (rawId) candidates.push(String(rawId));
+    for (const cand of candidates) {
+      if (coachById.has(cand)) {
+        const rec = coachById.get(cand);
+        return { key: cand, id: cand, name: rec.name || rec.full_name || "Coach", record: rec };
+      }
+      if (legacyAlias.has(cand)) {
+        const cid = legacyAlias.get(cand);
+        const rec = coachById.get(cid);
+        if (rec) return { key: cid, id: cid, name: rec.name || rec.full_name || "Coach", record: rec };
+      }
+    }
+    const rawIdStr = String(rawId || "").trim();
+    const rawNoPrefix = rawIdStr.startsWith("c_") ? rawIdStr.slice(2) : rawIdStr;
+    const nmCandidates = [_perfNorm(rawName), _perfNorm(rawIdStr), _perfNorm(rawNoPrefix)];
+    for (const nm of nmCandidates) {
+      if (!nm) continue;
+      const rec = coachByName.get(nm) || coachByNameNoSpace.get(nm.replace(/\s+/g, ""));
+      if (rec) {
+        const cid = String(rec.id);
+        return { key: cid, id: cid, name: rec.name || rec.full_name || "Coach", record: rec };
+      }
+    }
+    const fallbackKey = "raw:" + (rawIdStr || String(rawName || "").trim() || "unassigned");
+    let dispName = String(rawName || "").trim();
+    if (!dispName) {
+      if (rawIdStr.startsWith("c_")) {
+        dispName = rawNoPrefix.charAt(0).toUpperCase() + rawNoPrefix.slice(1) + " (legacy)";
+      } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(rawIdStr)) {
+        dispName = "Unknown coach · " + rawIdStr.slice(0, 8);
+      } else {
+        dispName = rawIdStr || "Unassigned Coach";
+      }
+    }
+    return { key: fallbackKey, id: rawIdStr || fallbackKey, name: dispName, record: null };
+  };
+
+  const newAttBucket = () => ({ total: 0, attended: 0, present: 0, late: 0, absent: 0, excused: 0 });
+  const applyAttStatus = (o, status) => {
+    o.total += 1;
+    const v = String(status || "").toLowerCase();
+    if (v === "present") { o.present += 1; o.attended += 1; }
+    else if (v === "late") { o.late += 1; o.attended += 1; }
+    else if (v === "absent") o.absent += 1;
+    else if (v === "excused") o.excused += 1;
+  };
+
+  const coachStats = new Map();
+  const ensureCoach = (rc) => {
+    if (!coachStats.has(rc.key)) {
+      coachStats.set(rc.key, {
+        key: rc.key,
+        id: rc.id || rc.key,
+        name: rc.name || "Coach",
+        record: rc.record || null,
+        studentIds: new Set(),
+        centers: new Set(),
+        total: 0, attended: 0, present: 0, late: 0, absent: 0, excused: 0,
+        hwAssigned: 0,
+        subTotal: 0, subCompleted: 0,
+        fbSum: 0, fbCount: 0,
+        inScope: true,
+        attendancePct: null, homeworkPct: null, feedbackAvg: null, score: null,
+        activeStudentCount: 0,
+      });
+    }
+    return coachStats.get(rc.key);
+  };
+
+  // Seed active coach records so every coach appears even with zero attendance yet.
+  coaches.forEach((c) => {
+    const stt = String(c.status || "active").toLowerCase();
+    if (stt === "inactive" || stt === "archived") return;
+    ensureCoach({ key: String(c.id), id: String(c.id), name: c.name || c.full_name || "Coach", record: c });
+  });
+
+  const scopedStudents = students.filter((s) => centerMatches(studentCenterId(s)));
+  scopedStudents.forEach((s) => {
+    if (!s.coach_id) return;
+    const rc = resolveCoach(s.coach_id, "", s.id);
+    const cs = ensureCoach(rc);
+    cs.studentIds.add(String(s.id));
+    const cid = studentCenterId(s);
+    cs.centers.add(cid || "__none__");
+  });
+
+  const coachInScope = (cs) => {
+    if (!centerFilter) return true;
+    if (cs.studentIds.size > 0) return true;
+    if (cs.record && centerMatches(studentCenterId(cs.record))) return true;
+    return false;
+  };
+
+  const overallAtt = newAttBucket();
+  const attByStudent = new Map();
+  attendance.forEach((a) => {
+    if (!inPeriod(a.date || a.markedAt || a.marked_at || a.created_at)) return;
+    const sid = String(a.studentId || a.student_id || "");
+    const s = sid ? studentById.get(sid) : null;
+    const cid = s ? studentCenterId(s) : "";
+    if (!centerMatches(cid)) return;
+    const rc = resolveCoach(a.coachId || a.coach_id, a.coachName || a.coach_name, sid);
+    const cs = ensureCoach(rc);
+    if (!coachInScope(cs)) return;
+    applyAttStatus(overallAtt, a.status);
+    applyAttStatus(cs, a.status);
+    if (sid) {
+      if (!attByStudent.has(sid)) attByStudent.set(sid, newAttBucket());
+      applyAttStatus(attByStudent.get(sid), a.status);
+    }
+  });
+
+  const completedStatuses = new Set(["submitted", "completed", "reviewed", "graded", "approved", "done"]);
+  const hwMeta = { assigned: 0, subTotal: 0, subCompleted: 0 };
+  homework.forEach((h) => {
+    if (!inPeriod(h.created_at || h.createdAt || h.due_date)) return;
+    const rc = resolveCoach(h.created_by || h.coach_id || h.coachId || "", "", null);
+    const cs = coachStats.get(rc.key) || ensureCoach(rc);
+    if (!coachInScope(cs)) return;
+    cs.hwAssigned += 1;
+    hwMeta.assigned += 1;
+  });
+
+  const hwByStudent = new Map();
+  submissions.forEach((sub) => {
+    if (!inPeriod(sub.updated_at || sub.submitted_at || sub.created_at)) return;
+    const sid = String(sub.student_id || sub.studentId || "");
+    if (!sid) return;
+    const s = studentById.get(sid);
+    if (!s) return;
+    if (!centerMatches(studentCenterId(s))) return;
+    const status = String(sub.status || "").toLowerCase();
+    const done = completedStatuses.has(status) || !status;
+    hwMeta.subTotal += 1;
+    if (done) hwMeta.subCompleted += 1;
+    if (!hwByStudent.has(sid)) hwByStudent.set(sid, { total: 0, completed: 0 });
+    const b = hwByStudent.get(sid);
+    b.total += 1;
+    if (done) b.completed += 1;
+    if (s.coach_id) {
+      const cs = coachStats.get(resolveCoach(s.coach_id, "", sid).key);
+      if (cs && coachInScope(cs)) {
+        cs.subTotal += 1;
+        if (done) cs.subCompleted += 1;
+      }
+    }
+  });
+
+  feedback.forEach((f) => {
+    if (!inPeriod(f.created_at || f.createdAt)) return;
+    const rc = resolveCoach(f.coach_id || f.coachId || "", "", null);
+    const cs = coachStats.get(rc.key);
+    if (!cs || !coachInScope(cs)) return;
+    const rating = Number(f.rating) || 0;
+    if (rating >= 1 && rating <= 5) {
+      cs.fbSum += rating;
+      cs.fbCount += 1;
+    }
+  });
+
+  coachStats.forEach((cs) => {
+    cs.inScope = coachInScope(cs);
+    cs.attendancePct = _perfPct(cs.attended, cs.total);
+    cs.feedbackAvg = cs.fbCount > 0 ? Math.round((cs.fbSum / cs.fbCount) * 100) / 100 : null;
+    cs.homeworkPct = cs.subTotal > 0 ? _perfPct(cs.subCompleted, cs.subTotal) : null;
+    const parts = [];
+    if (cs.attendancePct !== null) parts.push({ w: 0.5, v: cs.attendancePct });
+    if (cs.feedbackAvg !== null) parts.push({ w: 0.3, v: (cs.feedbackAvg / 5) * 100 });
+    if (cs.homeworkPct !== null) parts.push({ w: 0.2, v: cs.homeworkPct });
+    const wsum = parts.reduce((a, p) => a + p.w, 0);
+    cs.score = wsum > 0 ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wsum) : null;
+    let active = 0;
+    cs.studentIds.forEach((sid) => {
+      const s = studentById.get(sid);
+      if (!s) return;
+      const stt = String(s.status || "active").toLowerCase();
+      if (stt !== "inactive" && stt !== "archived") active += 1;
+    });
+    cs.activeStudentCount = active;
+  });
+
+  const coachRows = [...coachStats.values()].filter((cs) => cs.inScope);
+
+  const studentRows = scopedStudents.map((s) => {
+    const sid = String(s.id);
+    const att = attByStudent.get(sid) || newAttBucket();
+    const hw = hwByStudent.get(sid) || { total: 0, completed: 0 };
+    const attendancePct = _perfPct(att.attended, att.total);
+    const homeworkPct = hw.total > 0 ? _perfPct(hw.completed, hw.total) : null;
+    const parts = [];
+    if (attendancePct !== null) parts.push({ w: 0.6, v: attendancePct });
+    if (homeworkPct !== null) parts.push({ w: 0.4, v: homeworkPct });
+    const wsum = parts.reduce((a, p) => a + p.w, 0);
+    const score = wsum > 0 ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wsum) : null;
+    const coachResolved = s.coach_id ? resolveCoach(s.coach_id, "", sid) : null;
+    let arrears = 0;
+    try {
+      if (typeof window.computeStudentArrears === "function") {
+        const ar = window.computeStudentArrears(s);
+        arrears = Number(ar && ar.totalDue) || 0;
+      }
+    } catch (_) {}
+    return {
+      id: sid,
+      name: s.name || s.full_name || "Student",
+      status: String(s.status || "active").toLowerCase(),
+      coachName: coachResolved ? coachResolved.name : "Unassigned",
+      centerId: studentCenterId(s),
+      centerName: centerNameOf(studentCenterId(s)),
+      attendancePct, attTotal: att.total, attPresent: att.present, attLate: att.late, attAbsent: att.absent,
+      homeworkPct, hwTotal: hw.total, hwCompleted: hw.completed,
+      arrears, score,
+    };
+  });
+
+  const allCenterList = centers.map((c) => ({ id: String(c.id), name: c.name || "Unnamed Center", code: c.code || "", status: c.status || "active" }));
+  if (students.some((s) => !studentCenterId(s))) allCenterList.push({ id: "", name: "Unassigned", code: "—", status: "active" });
+  const visibleCenters = allCenterList.filter((c) => (centerFilter ? (centerFilter === "__none__" ? c.id === "" : c.id === centerFilter) : true));
+
+  const avgOf = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
+  const centerRows = visibleCenters.map((c) => {
+    const cStudents = scopedStudents.filter((s) => studentCenterId(s) === c.id);
+    const cStudentIds = new Set(cStudents.map((s) => String(s.id)));
+    const cCoaches = new Set();
+    cStudents.forEach((s) => { if (s.coach_id) cCoaches.add(resolveCoach(s.coach_id, "", s.id).key); });
+    const cCoachRows = [...cCoaches].map((k) => coachStats.get(k)).filter((cs) => cs && cs.inScope);
+    const cAtt = newAttBucket();
+    attendance.forEach((a) => {
+      if (!inPeriod(a.date || a.markedAt || a.marked_at || a.created_at)) return;
+      if (!cStudentIds.has(String(a.studentId || a.student_id || ""))) return;
+      applyAttStatus(cAtt, a.status);
+    });
+    let assigned = 0;
+    homework.forEach((h) => {
+      if (!inPeriod(h.created_at || h.createdAt || h.due_date)) return;
+      const rc = resolveCoach(h.created_by || h.coach_id || h.coachId || "", "", null);
+      if (cCoaches.has(rc.key)) assigned += 1;
+    });
+    let subTotal = 0, subCompleted = 0;
+    submissions.forEach((sub) => {
+      if (!inPeriod(sub.updated_at || sub.submitted_at || sub.created_at)) return;
+      if (!cStudentIds.has(String(sub.student_id || sub.studentId || ""))) return;
+      const status = String(sub.status || "").toLowerCase();
+      subTotal += 1;
+      if (completedStatuses.has(status) || !status) subCompleted += 1;
+    });
+    let fbSum = 0, fbCount = 0;
+    cCoachRows.forEach((cs) => { if (cs.fbCount > 0) { fbSum += cs.fbSum; fbCount += cs.fbCount; } });
+    let revenue = 0;
+    payments.forEach((p) => {
+      if (!inPeriod(p.payment_date || p.created_at || p.date)) return;
+      const pst = String(p.status || "").toLowerCase();
+      if (pst === "failed" || pst === "cancelled" || pst === "refunded") return;
+      if (!cStudentIds.has(String(p.student_id || p.studentId || ""))) return;
+      revenue += Number(p.amount || p.fee || 0) || 0;
+    });
+    const cStudentScores = studentRows.filter((r) => r.centerId === c.id && r.score !== null).map((r) => r.score);
+    const cCoachScores = cCoachRows.filter((cs) => cs.score !== null).map((cs) => cs.score);
+    const activeStudents = cStudents.filter((s) => {
+      const stt = String(s.status || "active").toLowerCase();
+      return stt !== "inactive" && stt !== "archived";
+    }).length;
+    return {
+      id: c.id, name: c.name, code: c.code, status: c.status,
+      studentCount: activeStudents,
+      coachCount: cCoaches.size,
+      attendancePct: _perfPct(cAtt.attended, cAtt.total), attTotal: cAtt.total,
+      hwAssigned: assigned, hwSubTotal: subTotal, hwSubCompleted: subCompleted,
+      homeworkPct: subTotal > 0 ? _perfPct(subCompleted, subTotal) : null,
+      feedbackAvg: fbCount > 0 ? Math.round((fbSum / fbCount) * 100) / 100 : null, feedbackCount: fbCount,
+      revenue,
+      score: avgOf([...cStudentScores, ...cCoachScores]),
+    };
+  }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+
+  const kpis = {};
+  kpis.attendancePct = _perfPct(overallAtt.attended, overallAtt.total);
+  kpis.attTotal = overallAtt.total;
+  kpis.attAttended = overallAtt.attended;
+  kpis.hwAssigned = hwMeta.assigned;
+  kpis.hwCompletionPct = hwMeta.subTotal > 0 ? _perfPct(hwMeta.subCompleted, hwMeta.subTotal) : null;
+  kpis.hwSubTotal = hwMeta.subTotal;
+  kpis.hwSubCompleted = hwMeta.subCompleted;
+
+  const ratedCoaches = coachRows.filter((cs) => cs.fbCount > 0);
+  if (ratedCoaches.length) {
+    const total = ratedCoaches.reduce((a, cs) => a + cs.fbSum, 0);
+    const count = ratedCoaches.reduce((a, cs) => a + cs.fbCount, 0);
+    kpis.coachValue = (Math.round((total / count) * 10) / 10).toFixed(1) + " / 5";
+    kpis.coachSub = `${ratedCoaches.length} coach${ratedCoaches.length === 1 ? "" : "es"} rated`;
+  } else {
+    const scored = coachRows.filter((cs) => cs.score !== null).map((cs) => cs.score);
+    if (scored.length) {
+      kpis.coachValue = avgOf(scored) + "%";
+      kpis.coachSub = `${scored.length} coach${scored.length === 1 ? "" : "es"} scored`;
+    } else {
+      kpis.coachValue = "—";
+      kpis.coachSub = "No coach data yet";
+    }
+  }
+  const studentScores = studentRows.filter((r) => r.score !== null).map((r) => r.score);
+  if (studentScores.length) {
+    kpis.studentValue = avgOf(studentScores) + "%";
+    kpis.studentSub = `${studentScores.length} student${studentScores.length === 1 ? "" : "s"} rated`;
+  } else {
+    kpis.studentValue = "—";
+    kpis.studentSub = "No student data yet";
+  }
+
+  return { centerFilter, centerNameOf, coachRows, studentRows, centerRows, kpis };
+}
+
+function _renderCeoPerfCenterFilter() {
+  const sel = $("perf-center");
+  if (!sel) return;
+  const st = window._ceoPerfState;
+  const prev = sel.value;
+  const centers = st.centers || [];
+  const hasUnassigned = (st.students || []).some((s) => !s.center_id);
+  let html = '<option value="">All Centers</option>';
+  html += centers.map((c) => `<option value="${_escAttr(c.id)}">${escapeHtml(c.name || "Unnamed Center")}</option>`).join("");
+  if (hasUnassigned) html += '<option value="__none__">Unassigned</option>';
+  sel.innerHTML = html;
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function _renderCeoPerfKpis(model) {
+  const k = model.kpis;
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set("perf-kpi-attendance", k.attendancePct === null ? "—" : k.attendancePct + "%");
+  set("perf-kpi-attendance-sub", k.attTotal ? `${k.attTotal} records • ${k.attAttended} attended` : "No attendance in period");
+  if (k.hwCompletionPct !== null) {
+    set("perf-kpi-homework", k.hwCompletionPct + "%");
+    set("perf-kpi-homework-sub", `${k.hwSubCompleted} / ${k.hwSubTotal} submissions`);
+  } else {
+    set("perf-kpi-homework", "—");
+    set("perf-kpi-homework-sub", `${k.hwAssigned} assignment${k.hwAssigned === 1 ? "" : "s"} • no submissions yet`);
+  }
+  set("perf-kpi-coach", k.coachValue);
+  set("perf-kpi-coach-sub", k.coachSub);
+  set("perf-kpi-student", k.studentValue);
+  set("perf-kpi-student-sub", k.studentSub);
+}
+
+function _renderCeoPerfTab(model) {
+  const content = $("ceo-perf-content");
+  if (!content) return;
+  const tab = window._ceoPerfState.tab || "centers";
+  document.querySelectorAll("#ceo-perf-tabs .ceo-perf-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+  });
+
+  if (tab === "coaches") {
+    const rows = model.coachRows.slice().sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.total - a.total || String(a.name).localeCompare(String(b.name)));
+    if (!rows.length) {
+      content.innerHTML = '<div class="ceo-perf-empty">No coaches match the selected filters.</div>';
+      return;
+    }
+    content.innerHTML = `
+      <div class="ceo-perf-table-wrap">
+        <table class="ceo-perf-table">
+          <thead>
+            <tr>
+              <th>Coach</th>
+              <th>Center(s)</th>
+              <th>Students</th>
+              <th>Attendance</th>
+              <th>Homework</th>
+              <th>Admin Feedback</th>
+              <th>Perf Score</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((cs) => {
+              const centerNames = cs.centers && cs.centers.size
+                ? [...cs.centers].map((cid) => escapeHtml(model.centerNameOf(cid))).join(", ")
+                : '<span class="ceo-perf-muted">—</span>';
+              const isInactive = cs.record && String(cs.record.status || "").toLowerCase() === "inactive";
+              return `
+                <tr>
+                  <td>
+                    <div class="ceo-perf-name">${escapeHtml(cs.name)}</div>
+                    ${isInactive ? '<span class="ceo-status-badge inactive" style="margin-top:4px;">Inactive</span>' : (!cs.record ? '<div class="ceo-perf-sub">unmapped coach id</div>' : "")}
+                  </td>
+                  <td>${centerNames}</td>
+                  <td style="font-variant-numeric:tabular-nums;">${cs.activeStudentCount}</td>
+                  <td>${_perfAttCell(cs.attendancePct, cs.total ? `${cs.attended} / ${cs.total} marked` : "No attendance")}</td>
+                  <td>
+                    <div>${cs.hwAssigned} assigned</div>
+                    ${cs.subTotal > 0 ? `<div class="ceo-perf-sub">${cs.homeworkPct}% submissions done</div>` : '<div class="ceo-perf-sub">No submissions yet</div>'}
+                  </td>
+                  <td>${_perfFeedbackCell(cs.feedbackAvg || 0, cs.fbCount)}</td>
+                  <td>${_perfScoreBadge(cs.score)}</td>
+                  <td>
+                    <button type="button" class="ceo-perf-btn gold" data-coach-id="${_escAttr(cs.id || cs.key)}" data-coach-name="${_escAttr(cs.name)}" onclick="window._ceoPerfFeedbackFromEl(this)">★ Feedback</button>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  if (tab === "students") {
+    const rows = model.studentRows.slice().sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || String(a.name).localeCompare(String(b.name)));
+    if (!rows.length) {
+      content.innerHTML = '<div class="ceo-perf-empty">No students match the selected filters.</div>';
+      return;
+    }
+    content.innerHTML = `
+      <div class="ceo-perf-table-wrap">
+        <table class="ceo-perf-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Coach</th>
+              <th>Center</th>
+              <th>Attendance</th>
+              <th>Homework</th>
+              <th>Fee Arrears</th>
+              <th>Perf Score</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r) => `
+              <tr>
+                <td>
+                  <div class="ceo-perf-name">${escapeHtml(r.name)}</div>
+                  <div class="ceo-perf-sub">${escapeHtml(r.status === "active" ? "Active" : r.status)}</div>
+                </td>
+                <td>${escapeHtml(r.coachName)}</td>
+                <td>${escapeHtml(r.centerName)}</td>
+                <td>${_perfAttCell(r.attendancePct, r.attTotal ? `${r.attPresent} present${r.attLate ? ` • ${r.attLate} late` : ""} • ${r.attAbsent} absent` : "No attendance")}</td>
+                <td>
+                  ${r.homeworkPct !== null
+                    ? `<div style="font-weight:700;">${r.homeworkPct}%</div>${_perfBar(r.homeworkPct)}<div class="ceo-perf-sub">${r.hwCompleted}/${r.hwTotal} submitted</div>`
+                    : '<span class="ceo-perf-muted">—</span><div class="ceo-perf-sub">No submissions</div>'}
+                </td>
+                <td>${r.arrears > 0 ? `<span style="color:#f87171;font-weight:700;">₹${r.arrears.toLocaleString("en-IN")}</span>` : '<span class="ceo-perf-muted">₹0</span>'}</td>
+                <td>${_perfScoreBadge(r.score)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  // Center-wise (default)
+  if (!model.centerRows.length) {
+    content.innerHTML = '<div class="ceo-perf-empty">No centers match the selected filters.</div>';
+    return;
+  }
+  content.innerHTML = `
+    <div class="ceo-perf-table-wrap">
+      <table class="ceo-perf-table">
+        <thead>
+          <tr>
+            <th>Center</th>
+            <th>Students</th>
+            <th>Coaches</th>
+            <th>Attendance</th>
+            <th>Homework</th>
+            <th>Admin Feedback</th>
+            <th>Revenue (period)</th>
+            <th>Perf Score</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${model.centerRows.map((c) => `
+            <tr>
+              <td>
+                <div class="ceo-perf-name">${escapeHtml(c.name)}</div>
+                <div class="ceo-perf-sub">${escapeHtml(c.code || "")}${String(c.status).toLowerCase() === "inactive" ? " • Inactive" : ""}</div>
+              </td>
+              <td style="font-variant-numeric:tabular-nums;">${c.studentCount}</td>
+              <td style="font-variant-numeric:tabular-nums;">${c.coachCount}</td>
+              <td>${_perfAttCell(c.attendancePct, c.attTotal ? `${c.attTotal} marked` : "No attendance")}</td>
+              <td>
+                <div>${c.hwAssigned} assigned</div>
+                ${c.hwSubTotal > 0 ? `<div class="ceo-perf-sub">${c.homeworkPct}% submissions done</div>` : '<div class="ceo-perf-sub">No submissions yet</div>'}
+              </td>
+              <td>${_perfFeedbackCell(c.feedbackAvg || 0, c.feedbackCount)}</td>
+              <td style="font-variant-numeric:tabular-nums;">₹${Math.round(c.revenue).toLocaleString("en-IN")}</td>
+              <td>${_perfScoreBadge(c.score)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+window.renderCeoPerformancePage = async function (force) {
+  const content = $("ceo-perf-content");
+  if (!content) return;
+  if (!window._ceoPerfState.loaded) {
+    content.innerHTML = '<div class="ceo-perf-empty">Loading performance data…</div>';
+  }
+  await _fetchCeoPerfData(force === true);
+  _renderCeoPerfCenterFilter();
+  const model = _buildCeoPerfModel();
+  _renderCeoPerfKpis(model);
+  _renderCeoPerfTab(model);
+};
+
+window.refreshCeoPerformancePage = async function () {
+  await window.renderCeoPerformancePage(true);
+  if (window.toast) window.toast("Performance data refreshed", "success");
+};
+
+window.switchCeoPerfTab = function (tab) {
+  window._ceoPerfState.tab = tab || "centers";
+  if (!window._ceoPerfState.loaded) {
+    window.renderCeoPerformancePage();
+    return;
+  }
+  const model = _buildCeoPerfModel();
+  _renderCeoPerfTab(model);
+};
+
+// ── Coach Admin Feedback modal ──
+window._ceoPerfFeedbackFromEl = function (el) {
+  if (!el) return;
+  window.openCoachFeedbackModal(el.getAttribute("data-coach-id") || "", el.getAttribute("data-coach-name") || "Coach");
+};
+
+window._loadCoachFeedbackHistory = async function (coachId) {
+  const hist = $("cf-history");
+  if (!hist) return;
+  if (!coachId) {
+    hist.innerHTML = '<div class="ceo-cf-empty">No coach linked — feedback will still be recorded.</div>';
+    return;
+  }
+  const data = await _perfFetchJson("/api/coach-feedback?coach_id=" + encodeURIComponent(coachId) + "&limit=20");
+  const list = _perfArr(data);
+  if (!list.length) {
+    hist.innerHTML = '<div class="ceo-cf-empty">No feedback recorded yet for this coach.</div>';
+    return;
+  }
+  hist.innerHTML = list.map((f) => {
+    const rating = Math.max(1, Math.min(5, Number(f.rating) || 1));
+    const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
+    const dt = f.created_at ? new Date(f.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+    return `
+      <div class="ceo-cf-item">
+        <div class="ceo-cf-item-top">
+          <span class="ceo-cf-stars">${stars}</span>
+          <span class="ceo-cf-date">${escapeHtml(dt)}${f.given_by ? " • " + escapeHtml(f.given_by) : ""}</span>
+        </div>
+        ${f.comments ? `<div class="ceo-cf-comment">${escapeHtml(f.comments)}</div>` : ""}
+        <button type="button" class="ceo-cf-del" onclick="window.deleteCoachFeedback('${_escAttr(f.id)}')">Delete</button>
+      </div>
+    `;
+  }).join("");
+};
+
+window.openCoachFeedbackModal = async function (coachId, coachName) {
+  if (!$("coach-feedback-modal")) return;
+  $("coach-feedback-title").textContent = "Coach Feedback" + (coachName ? " — " + coachName : "");
+  $("cf-coach-id").value = coachId || "";
+  $("cf-rating").value = "5";
+  $("cf-comments").value = "";
+  const hist = $("cf-history");
+  if (hist) hist.innerHTML = '<div class="ceo-cf-empty">Loading previous feedback…</div>';
+  openModal("coach-feedback-modal");
+  await window._loadCoachFeedbackHistory(coachId);
+};
+
+window.saveCoachFeedback = async function () {
+  const coachId = $("cf-coach-id") ? $("cf-coach-id").value : "";
+  const rating = parseInt($("cf-rating") ? $("cf-rating").value : "", 10);
+  const comments = $("cf-comments") ? $("cf-comments").value.trim() : "";
+  if (!coachId) { toast("No coach selected", "error"); return; }
+  if (!(rating >= 1 && rating <= 5)) { toast("Select a rating between 1 and 5", "error"); return; }
+  try {
+    const res = await apiCall("/api/coach-feedback", {
+      method: "POST",
+      body: JSON.stringify({ coach_id: coachId, rating, comments, given_by: "CEO" }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save feedback: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Coach feedback saved", "success");
+    closeModal("coach-feedback-modal");
+    window._ceoPerfState.loaded = false;
+    if ($("page-ceo-performance") && $("page-ceo-performance").classList.contains("active")) {
+      window.renderCeoPerformancePage();
+    }
+  } catch (e) {
+    toast("Failed to save feedback: " + e.message, "error");
+  }
+};
+
+window.deleteCoachFeedback = async function (id) {
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/coach-feedback?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to delete feedback: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Feedback deleted", "success");
+    const coachId = $("cf-coach-id") ? $("cf-coach-id").value : "";
+    await window._loadCoachFeedbackHistory(coachId);
+    window._ceoPerfState.loaded = false;
+    if ($("page-ceo-performance") && $("page-ceo-performance").classList.contains("active")) {
+      window.renderCeoPerformancePage();
+    }
+  } catch (e) {
+    toast("Failed to delete feedback: " + e.message, "error");
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CEO STAFF & DEPARTMENTS
+// ═══════════════════════════════════════════════════════════════════════════════
+window._ceoStaffState = { loaded: false, departments: [], staff: [], coaches: [] };
+window._ceoDeleteDeptId = null;
+window._ceoDeleteStaffId = null;
+
+async function _fetchCeoStaffData(force) {
+  const st = window._ceoStaffState;
+  if (st.loaded && !force) return;
+  if (window._ceoStaffFetching) {
+    try { await window._ceoStaffFetching; } catch (_) {}
+    if (!force) return;
+  }
+  const task = (async () => {
+    const [d, s, c] = await Promise.all([
+      _perfFetchJson("/api/departments"),
+      _perfFetchJson("/api/staff"),
+      _perfFetchJson("/api/coaches"),
+    ]);
+    st.departments = d !== null && d !== undefined ? _perfArr(d) : st.departments;
+    st.staff = s !== null && s !== undefined ? _perfArr(s) : st.staff;
+    if (c !== null && c !== undefined) st.coaches = _perfArr(c);
+    else if (!st.coaches.length) {
+      st.coaches = Array.isArray(window.allCoaches) ? window.allCoaches : ((window._ceoPerfState && window._ceoPerfState.coaches) || []);
+    }
+    st.loaded = true;
+  })();
+  window._ceoStaffFetching = task;
+  try { await task; } finally { if (window._ceoStaffFetching === task) window._ceoStaffFetching = null; }
+}
+
+function _staffStatusBadge(status) {
+  const st = String(status || "active").toLowerCase();
+  const cls = st === "active" ? "active" : (st === "on_leave" ? "on_leave" : "inactive");
+  const label = st === "on_leave" ? "On Leave" : (st === "inactive" ? "Inactive" : "Active");
+  return `<span class="ceo-status-badge ${cls}">${label}</span>`;
+}
+
+function _findCoachForStaff(staffRow, coaches) {
+  if (!staffRow) return null;
+  if (staffRow.linked_coach_id) {
+    const linked = (coaches || []).find((c) => String(c.id) === String(staffRow.linked_coach_id));
+    if (linked) return linked;
+  }
+  const isCoachLike = !!staffRow.is_coach || /coach/i.test(String(staffRow.designation || ""));
+  if (!isCoachLike) return null;
+  const nm = _perfNorm(staffRow.full_name || staffRow.name);
+  if (!nm) return null;
+  return (coaches || []).find((c) => _perfNorm(c.name || c.full_name) === nm) || null;
+}
+
+function _renderDeptGrid() {
+  const grid = $("ceo-dept-grid");
+  if (!grid) return;
+  const st = window._ceoStaffState;
+  const depts = st.departments || [];
+  const badge = $("dept-count-badge");
+  if (badge) badge.textContent = String(depts.length);
+  if (!depts.length) {
+    grid.innerHTML = '<div class="ceo-staff-empty">No departments yet. Click <strong>＋ Department</strong> to create Development, Social Media, Marketing and more.</div>';
+    return;
+  }
+  grid.innerHTML = depts.map((d) => {
+    const count = (st.staff || []).filter((s) => String(s.department_id || "") === String(d.id)).length;
+    const active = String(d.status || "active").toLowerCase() !== "inactive";
+    return `
+      <div class="ceo-dept-card${active ? "" : " inactive"}">
+        <div class="ceo-dept-card-top">
+          <div>
+            <div class="ceo-dept-name">${escapeHtml(d.name)}</div>
+            <div class="ceo-dept-meta">${count} employee${count === 1 ? "" : "s"}</div>
+          </div>
+          ${_staffStatusBadge(d.status)}
+        </div>
+        ${d.description ? `<div class="ceo-dept-desc">${escapeHtml(d.description)}</div>` : ""}
+        <div class="ceo-dept-actions">
+          <button type="button" class="btn btn-outline btn-sm" onclick="window.editDepartment('${_escAttr(d.id)}')">✏️ Edit</button>
+          ${active ? `<button type="button" class="btn btn-danger btn-sm" onclick="window.openDeleteDepartmentModal('${_escAttr(d.id)}')">🗑️ Deactivate</button>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function _populateStaffDeptFilter() {
+  const sel = $("staff-dept-filter");
+  if (!sel) return;
+  const st = window._ceoStaffState;
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">All Departments</option>' +
+    (st.departments || []).map((d) => `<option value="${_escAttr(d.id)}">${escapeHtml(d.name)}${String(d.status || "").toLowerCase() === "inactive" ? " (inactive)" : ""}</option>`).join("");
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function _populateStaffDeptSelect(selectedId) {
+  const sel = $("staff-department");
+  if (!sel) return;
+  const depts = window._ceoStaffState.departments || [];
+  sel.innerHTML = '<option value="">Select Department</option>' +
+    depts.map((d) => `<option value="${_escAttr(d.id)}">${escapeHtml(d.name)}${String(d.status || "").toLowerCase() === "inactive" ? " (inactive)" : ""}</option>`).join("");
+  sel.value = selectedId ? String(selectedId) : "";
+  if (sel.value !== String(selectedId || "")) sel.value = "";
+}
+
+function _populateStaffCoachSelect(selectedId) {
+  const sel = $("staff-linked-coach");
+  if (!sel) return;
+  const coaches = window._ceoStaffState.coaches || [];
+  sel.innerHTML = '<option value="">None</option>' +
+    coaches.map((c) => `<option value="${_escAttr(c.id)}">${escapeHtml(c.name || c.full_name || "Coach")}</option>`).join("");
+  sel.value = selectedId ? String(selectedId) : "";
+  if (sel.value !== String(selectedId || "")) sel.value = "";
+}
+
+window.renderCeoStaffTable = function () {
+  const tbody = $("ceo-staff-tbody");
+  if (!tbody) return;
+  const st = window._ceoStaffState;
+  const deptFilter = $("staff-dept-filter") ? $("staff-dept-filter").value : "";
+  const statusFilter = $("staff-status-filter") ? $("staff-status-filter").value : "";
+  const search = $("staff-search") ? $("staff-search").value.trim().toLowerCase() : "";
+  const badge = $("staff-count-badge");
+  const allStaff = st.staff || [];
+  if (badge) badge.textContent = String(allStaff.length);
+
+  const deptName = (id) => {
+    if (!id) return "";
+    const d = (st.departments || []).find((x) => String(x.id) === String(id));
+    return d ? d.name : "";
+  };
+
+  const rows = allStaff.filter((s) => {
+    if (deptFilter && String(s.department_id || "") !== deptFilter) return false;
+    if (statusFilter && String(s.status || "active").toLowerCase() !== statusFilter) return false;
+    if (search) {
+      const hay = [
+        s.full_name, s.name, s.employee_id, s.designation, s.email, s.phone, deptName(s.department_id)
+      ].map((v) => String(v || "").toLowerCase()).join(" ");
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    const msg = allStaff.length
+      ? "No employees match your filters."
+      : "No employees yet. Click <strong>＋ Add Employee</strong> to add your first staff member — employee IDs are generated automatically (EMP-001, EMP-002…).";
+    tbody.innerHTML = `<tr><td colspan="9" class="ceo-perf-table-empty">${msg}</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((s) => {
+    const stt = String(s.status || "active").toLowerCase();
+    const dName = deptName(s.department_id);
+    const coach = _findCoachForStaff(s, st.coaches || []);
+    const contact = [
+      s.email ? `<div>${escapeHtml(s.email)}</div>` : "",
+      s.phone ? `<div class="ceo-perf-sub">${escapeHtml(s.phone)}</div>` : "",
+    ].join("");
+    const salary = Number(s.salary);
+    return `
+      <tr>
+        <td><span class="ceo-emp-id">${escapeHtml(s.employee_id || "—")}</span></td>
+        <td>
+          <div class="ceo-staff-name">${escapeHtml(s.full_name || s.name || "—")}</div>
+          ${(s.is_coach || coach) ? '<span class="ceo-mini-tag">Coach</span>' : ""}
+        </td>
+        <td>${s.designation ? escapeHtml(s.designation) : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td>${dName ? `<span class="ceo-dept-pill">${escapeHtml(dName)}</span>` : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td>${contact || '<span class="ceo-perf-muted">—</span>'}</td>
+        <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(salary) && salary > 0 ? "₹" + salary.toLocaleString("en-IN") : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td style="white-space:nowrap;">${s.join_date ? escapeHtml(String(s.join_date).slice(0, 10)) : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td>${_staffStatusBadge(stt)}</td>
+        <td>
+          <div class="ceo-actions-cell">
+            ${coach ? `<button type="button" class="ceo-perf-btn gold" data-coach-id="${_escAttr(coach.id)}" data-coach-name="${_escAttr(coach.name || coach.full_name || s.full_name)}" onclick="window._ceoPerfFeedbackFromEl(this)">★ Feedback</button>` : ""}
+            <button type="button" class="ceo-perf-btn" onclick="window.editStaff('${_escAttr(s.id)}')">✏️ Edit</button>
+            ${stt !== "inactive" ? `<button type="button" class="ceo-perf-btn" onclick="window.openDeleteStaffModal('${_escAttr(s.id)}')">⛔ Deactivate</button>` : ""}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+};
+
+window.renderCeoStaffPage = async function (force) {
+  const grid = $("ceo-dept-grid");
+  const tbody = $("ceo-staff-tbody");
+  if (!grid && !tbody) return;
+  if (!window._ceoStaffState.loaded) {
+    if (grid) grid.innerHTML = '<div class="ceo-staff-empty">Loading departments…</div>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="ceo-perf-table-empty">Loading employees…</td></tr>';
+  }
+  await _fetchCeoStaffData(force === true);
+  _renderDeptGrid();
+  _populateStaffDeptFilter();
+  window.renderCeoStaffTable();
+};
+
+// ── Department CRUD ──
+window.openDepartmentModal = function (dept = null) {
+  if (!$("department-modal")) return;
+  const title = $("department-modal-title");
+  if (title) title.textContent = dept ? "Edit Department" : "Add Department";
+  if ($("dept-modal-id")) $("dept-modal-id").value = dept ? (dept.id || "") : "";
+  if ($("dept-name")) $("dept-name").value = dept ? (dept.name || "") : "";
+  if ($("dept-description")) $("dept-description").value = dept ? (dept.description || "") : "";
+  if ($("dept-status")) $("dept-status").value = dept ? (dept.status || "active") : "active";
+  openModal("department-modal");
+};
+
+window.editDepartment = function (id) {
+  const dept = (window._ceoStaffState.departments || []).find((d) => String(d.id) === String(id));
+  if (dept) window.openDepartmentModal(dept);
+};
+
+window.saveDepartment = async function () {
+  const id = $("dept-modal-id") ? $("dept-modal-id").value : "";
+  const name = $("dept-name") ? $("dept-name").value.trim() : "";
+  const description = $("dept-description") ? $("dept-description").value.trim() : "";
+  const status = $("dept-status") ? $("dept-status").value : "active";
+  if (!name) { toast("Department name is required", "error"); return; }
+  try {
+    const payload = { name, description, status };
+    const res = id
+      ? await apiCall("/api/departments?id=" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify(payload) })
+      : await apiCall("/api/departments", { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save department: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast(id ? "Department updated" : "Department created", "success");
+    closeModal("department-modal");
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to save department: " + e.message, "error");
+  }
+};
+
+window.openDeleteDepartmentModal = function (id) {
+  const dept = (window._ceoStaffState.departments || []).find((d) => String(d.id) === String(id));
+  if (!dept) return;
+  window._ceoDeleteDeptId = id;
+  const nameEl = $("delete-dept-name");
+  if (nameEl) nameEl.textContent = dept.name || "this department";
+  openModal("confirm-delete-department-modal");
+};
+
+window.confirmDeleteDepartment = async function () {
+  const id = window._ceoDeleteDeptId;
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/departments?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to deactivate department: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Department deactivated", "success");
+    closeModal("confirm-delete-department-modal");
+    window._ceoDeleteDeptId = null;
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to deactivate department: " + e.message, "error");
+  }
+};
+
+// ── Staff CRUD ──
+window.openStaffModal = function (staff = null) {
+  if (!$("staff-modal")) return;
+  const title = $("staff-modal-title");
+  if (title) title.textContent = staff ? "Edit Employee" : "Add Employee";
+  if ($("staff-modal-id")) $("staff-modal-id").value = staff ? (staff.id || "") : "";
+  if ($("staff-emp-id")) $("staff-emp-id").value = staff ? (staff.employee_id || "") : "";
+  if ($("staff-name")) $("staff-name").value = staff ? (staff.full_name || staff.name || "") : "";
+  if ($("staff-email")) $("staff-email").value = staff ? (staff.email || "") : "";
+  if ($("staff-phone")) $("staff-phone").value = staff ? (staff.phone || "") : "";
+  if ($("staff-designation")) $("staff-designation").value = staff ? (staff.designation || "") : "";
+  if ($("staff-salary")) $("staff-salary").value = (staff && Number(staff.salary) > 0) ? staff.salary : "";
+  if ($("staff-join-date")) $("staff-join-date").value = staff && staff.join_date ? String(staff.join_date).slice(0, 10) : "";
+  if ($("staff-status")) $("staff-status").value = staff ? (staff.status || "active") : "active";
+  if ($("staff-notes")) $("staff-notes").value = staff ? (staff.notes || "") : "";
+  if ($("staff-is-coach")) $("staff-is-coach").checked = staff ? !!staff.is_coach : false;
+
+  _populateStaffDeptSelect(staff ? staff.department_id : "");
+  _populateStaffCoachSelect(staff ? staff.linked_coach_id : "");
+
+  const coachSel = $("staff-linked-coach");
+  if (coachSel) {
+    coachSel.onchange = function () {
+      if (coachSel.value) {
+        if ($("staff-is-coach")) $("staff-is-coach").checked = true;
+        if ($("staff-designation") && !$("staff-designation").value.trim()) $("staff-designation").value = "Coach";
+      }
+    };
+  }
+  openModal("staff-modal");
+};
+
+window.editStaff = function (id) {
+  const staff = (window._ceoStaffState.staff || []).find((s) => String(s.id) === String(id));
+  if (staff) window.openStaffModal(staff);
+};
+
+window.saveStaff = async function () {
+  const id = $("staff-modal-id") ? $("staff-modal-id").value : "";
+  const fullName = $("staff-name") ? $("staff-name").value.trim() : "";
+  if (!fullName) { toast("Employee name is required", "error"); return; }
+  const linkedCoach = $("staff-linked-coach") ? ($("staff-linked-coach").value || null) : null;
+  const isCoach = !!($("staff-is-coach") && $("staff-is-coach").checked) || !!linkedCoach;
+  const salaryRaw = $("staff-salary") ? $("staff-salary").value : "";
+  const payload = {
+    full_name: fullName,
+    email: $("staff-email") ? ($("staff-email").value.trim() || null) : null,
+    phone: $("staff-phone") ? ($("staff-phone").value.trim() || null) : null,
+    department_id: $("staff-department") ? ($("staff-department").value || null) : null,
+    designation: $("staff-designation") ? ($("staff-designation").value.trim() || null) : null,
+    linked_coach_id: linkedCoach,
+    salary: salaryRaw === "" || salaryRaw == null ? 0 : Number(salaryRaw),
+    join_date: $("staff-join-date") ? ($("staff-join-date").value || null) : null,
+    status: $("staff-status") ? $("staff-status").value : "active",
+    notes: $("staff-notes") ? ($("staff-notes").value.trim() || null) : null,
+    is_coach: isCoach,
+  };
+  try {
+    const res = id
+      ? await apiCall("/api/staff?id=" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify(payload) })
+      : await apiCall("/api/staff", { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save employee: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    const saved = await res.json().catch(() => ({}));
+    toast(id
+      ? "Employee updated successfully"
+      : `Employee created${saved && saved.employee_id ? " • " + saved.employee_id : ""}`, "success");
+    closeModal("staff-modal");
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to save employee: " + e.message, "error");
+  }
+};
+
+window.openDeleteStaffModal = function (id) {
+  const staff = (window._ceoStaffState.staff || []).find((s) => String(s.id) === String(id));
+  if (!staff) return;
+  window._ceoDeleteStaffId = id;
+  const nameEl = $("delete-staff-name");
+  if (nameEl) nameEl.textContent = staff.full_name || staff.name || "this employee";
+  openModal("confirm-delete-staff-modal");
+};
+
+window.confirmDeleteStaff = async function () {
+  const id = window._ceoDeleteStaffId;
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/staff?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to deactivate employee: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Employee deactivated", "success");
+    closeModal("confirm-delete-staff-modal");
+    window._ceoDeleteStaffId = null;
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to deactivate employee: " + e.message, "error");
+  }
+};
+
+
 // ── Page initializer ──
 const _originalSetPage = window.setPage;
 window.setPage = function (p) {
@@ -43397,12 +44576,16 @@ window.setPage = function (p) {
   if (p === "ceo-dash") {
     window.refreshCeoDashboard();
   }
+  if (p === "ceo-performance") {
+    window.renderCeoPerformancePage();
+  }
   if (p === "ceo-progress") {
     window.renderCeoProgressTracker();
   }
   if (p === "ceo-centers") {
     window.renderCeoCentersPage();
   }
+  if (p === "ceo-staff") {
+    window.renderCeoStaffPage();
+  }
 };
-
-
