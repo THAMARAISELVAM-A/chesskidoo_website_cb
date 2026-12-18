@@ -155,12 +155,26 @@ Deno.serve(async (req) => {
       return { countryCode: 'IN', localNumber: digits };
     }
 
+   // Centers lookup (kept separate from student queries so the students_decrypted
+   // view and PostgREST embedding limitations never break student reads; if the
+   // centers table is not migrated yet this simply stays empty).
+   let centersMap: Record<string, { name: string; code: string }> = {};
+   try {
+     const { data: centersData } = await supabase.from('centers').select('id, name, code');
+     if (Array.isArray(centersData)) {
+       for (const c of centersData as any[]) {
+         centersMap[String(c.id)] = { name: c.name, code: c.code };
+       }
+     }
+   } catch (_e) {}
+
 // Transform DB row to API response
     function transformStudent(s: Record<string, unknown>) {
       const status = s.status || 'pending';
       const fee = s.monthly_fee ?? s.fee ?? s.fees ?? s.tuition_fee ?? 0;
       const originalPhone = String(s.parent_phone || s.phone || '');
       const parsed = parseStoredPhone(originalPhone);
+      const centerRow = s.center_id ? centersMap[String(s.center_id)] : undefined;
 
       return {
         id: s.id,
@@ -202,7 +216,10 @@ Deno.serve(async (req) => {
         last_payment_applied_month: s.last_payment_applied_month || null,
         created_at: s.created_at,
         updated_at: s.updated_at,
-        password: s.password || null
+        password: s.password || null,
+        center_id: s.center_id || null,
+        center_name: (s.centers as any)?.name || centerRow?.name || null,
+        center_code: (s.centers as any)?.code || centerRow?.code || null
       }
     }
 
@@ -354,6 +371,7 @@ const transformed = (students || []).map(transformStudent)
             return new Date(Date.UTC(y, m, 5)).toISOString().split('T')[0];
          })(),
           notes: `[LM:${sanitizeString(rawBody.learning_mode, 50) || 'online'}] ${sanitizeString(rawBody.notes, 2000)}`.trim(),
+          center_id: rawBody.center_id ? sanitizeString(String(rawBody.center_id), 64) : null,
           account_status: 'active',
           lichess_username: sanitizeString(rawBody.lichess_username, 100),
           chesscom_username: sanitizeString(rawBody.chesscom_username, 100),
@@ -373,6 +391,7 @@ const transformed = (students || []).map(transformStudent)
           console.warn('country_code column not found, retrying insert without it')
           const fallbackStudent = { ...newStudent }
           delete fallbackStudent.country_code
+          if (insertError.message.includes('center_id')) delete fallbackStudent.center_id
           
           const retryRes = await supabase
             .from('students')
@@ -521,6 +540,7 @@ const transformed = (students || []).map(transformStudent)
         updateData.payment_status = pstatus;
       }
       if (rawBody.coach_id !== undefined) updateData.coach_id = rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null;
+      if (rawBody.center_id !== undefined) updateData.center_id = rawBody.center_id ? sanitizeString(String(rawBody.center_id), 64) : null;
       if (rawBody.rating !== undefined || rawBody.current_rating !== undefined) {
         updateData.rating = validateRating(rawBody.rating || rawBody.current_rating);
       }
@@ -575,6 +595,7 @@ const transformed = (students || []).map(transformStudent)
           console.warn('country_code column not found, retrying update without it')
           const fallbackData = { ...updateData }
           delete fallbackData.country_code
+          if (updateError.message.includes('center_id')) delete fallbackData.center_id
           
           const retryRes = await supabase
             .from('students')

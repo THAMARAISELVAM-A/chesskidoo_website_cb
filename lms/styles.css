@@ -1569,7 +1569,8 @@ body.ceo-mode .page { background: transparent; }
 }
 .ceo-progress-filter-group { display: flex; flex-direction: column; gap: 6px; }
 .ceo-progress-filter-group select,
-.ceo-progress-filter-group input[type="datetime-local"] {
+.ceo-progress-filter-group input[type="datetime-local"],
+.ceo-progress-filter-group input[type="date"] {
   padding: 10px 14px;
   border-radius: 10px;
   background: rgba(255,255,255,0.04);
@@ -1580,7 +1581,8 @@ body.ceo-mode .page { background: transparent; }
   transition: all 0.2s;
 }
 .ceo-progress-filter-group select:focus,
-.ceo-progress-filter-group input[type="datetime-local"]:focus {
+.ceo-progress-filter-group input[type="datetime-local"]:focus,
+.ceo-progress-filter-group input[type="date"]:focus {
   outline: none;
   border-color: #fbbf24;
   background: rgba(255,255,255,0.07);
@@ -1654,6 +1656,78 @@ body.ceo-mode .page { background: transparent; }
 .ceo-progress-empty div:first-child { font-size: 48px; margin-bottom: 16px; display: block; }
 .ceo-progress-empty div:nth-child(2) { font-weight: 600; color: #e2e8f0; font-size: 16px; margin-bottom: 8px; }
 .ceo-progress-empty div:last-child { font-size: 12px; color: #94a3b8; line-height: 1.5; max-width: 400px; margin: 0 auto; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════
+   CEO Progress Tracker — Activity Table
+   ═════════════════════════════════════════════════════════════════════════════════ */
+.ceo-activity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ceo-activity-table thead th {
+  text-align: left;
+  padding: 12px 16px;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  background: rgba(15,23,42,0.4);
+}
+.ceo-activity-table tbody td {
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  color: #e2e8f0;
+}
+.ceo-activity-row:hover { background: rgba(255,255,255,0.02); }
+.ceo-activity-row:last-child td { border-bottom: none; }
+
+/* Activity type badge colors */
+.ceo-activity-type-student { background: rgba(96,165,250,0.12); color: #60a5fa; border: 1px solid rgba(96,165,250,0.25); }
+.ceo-activity-type-coach { background: rgba(167,139,250,0.12); color: #a78bfa; border: 1px solid rgba(167,139,250,0.25); }
+.ceo-activity-type-payment { background: rgba(251,191,36,0.12); color: #fbbf24; border: 1px solid rgba(251,191,36,0.25); }
+.ceo-activity-type-attendance { background: rgba(52,211,153,0.12); color: #34d399; border: 1px solid rgba(52,211,153,0.25); }
+.ceo-activity-type-batch { background: rgba(139,92,246,0.12); color: #8b5cf6; border: 1px solid rgba(139,92,246,0.25); }
+.ceo-activity-type-event { background: rgba(248,113,113,0.12); color: #f87171; border: 1px solid rgba(248,113,113,0.25); }
+
+/* ══════════════════════════════════════════════════════════════════════════════════
+   CEO Centers Management
+   ═════════════════════════════════════════════════════════════════════════════════ */
+.ceo-centers-page { max-width: 1400px; margin: 0 auto; padding: 0; }
+.ceo-centers-header {
+  background: linear-gradient(135deg, rgba(15,23,42,0.9) 0%, rgba(30,27,75,0.9) 100%);
+  border: 1px solid rgba(218,163,62,0.2);
+  border-radius: 20px;
+  padding: 24px 28px;
+  margin-bottom: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+}
+.ceo-centers-header-left { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 260px; }
+.ceo-centers-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.ceo-centers-back:hover { background: rgba(255,255,255,0.12); border-color: rgba(218,163,62,0.3); color: #fbbf24; }
+.ceo-centers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+.ceo-center-card:hover { transform: translateY(-2px); border-color: rgba(218,163,62,0.35) !important; box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
 
 /* ── TOAST NOTIFICATIONS ── */
 #toast-container { position: fixed; bottom: 28px; right: 28px; z-index: 5000; display: flex; flex-direction: column; gap: 10px; }

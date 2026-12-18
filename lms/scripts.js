@@ -322,6 +322,8 @@
 
   // ═══════════════════════════════════════════════════════════════
 
+  let allCenters = [];
+
   let allCoaches = [];
 
   let allStudents = [];
@@ -347,6 +349,8 @@
 
 
   // Expose to window for external modules (like reporting.js)
+
+  window.allCenters = allCenters;
 
   window.allCoaches = allCoaches;
 
@@ -14251,7 +14255,9 @@
 
 
 
-syncCoachDropdowns();
+        syncCoachDropdowns();
+
+        if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
 
         if (role === "admin" || role === "master") {
 
@@ -14321,7 +14327,7 @@ syncCoachDropdowns();
 
 
 
-        const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10, res11] = await Promise.all([
+        const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10, res11, res12] = await Promise.all([
 
           apiCall("/api/coaches"),
 
@@ -14344,6 +14350,8 @@ syncCoachDropdowns();
           apiCall("/api/batches"),
 
           apiCall("/api/homework", { silent: true }),
+
+          apiCall("/api/centers", { silent: true }),
 
         ]);
 
@@ -14558,6 +14566,18 @@ syncCoachDropdowns();
           window.allHomework = allHomework;
 
         }
+
+        if (res12.ok) {
+
+          const d = await res12.json();
+
+          allCenters = Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
+
+          window.allCenters = allCenters;
+
+        }
+
+        if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
 
 
 
@@ -14819,7 +14839,7 @@ syncCoachDropdowns();
 
                 s.account_status = "active";
 
-                if (role === "admin" || role === "master") {
+      if (role === "admin" || role === "master" || role === "ceo") {
 
                   // Trigger background DB update
 
@@ -15035,6 +15055,8 @@ syncCoachDropdowns();
         } catch (e) {}
 
          syncCoachDropdowns();
+
+         if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
 
           if (role === "admin" || role === "master") {
 
@@ -15352,6 +15374,46 @@ let homeworkLoadPromise = null;
 
   }
 
+
+
+  function syncCenterDropdowns() {
+    let centers = (allCenters || []).filter(c => c.status === 'active');
+    // Fallback: derive centers from loaded students (e.g. API unavailable / cached data)
+    if (!centers.length) {
+      const seen = new Map();
+      (allStudents || []).forEach(s => {
+        if (s.center_id && !seen.has(String(s.center_id))) {
+          seen.set(String(s.center_id), {
+            id: s.center_id,
+            name: s.center_name || s.center_id,
+            code: s.center_code || "",
+          });
+        }
+      });
+      centers = Array.from(seen.values());
+    }
+
+    const centerOptions = centers
+      .map((c) => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}${c.code ? ` (${escapeHtml(c.code)})` : ""}</option>`)
+      .join("");
+
+    const modalCenterSelectors = ["m-center", "e-center"];
+    modalCenterSelectors.forEach(sel => {
+      const el = $(sel);
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = '<option value="">Select Center</option>' + centerOptions;
+      if (prev) el.value = prev;
+    });
+
+    // f-center filter dropdown uses "All Centers" as default
+    const fCenterEl = $("f-center");
+    if (fCenterEl) {
+      const prev = fCenterEl.value;
+      fCenterEl.innerHTML = '<option value="">All Centers</option>' + centerOptions;
+      if (prev) fCenterEl.value = prev;
+    }
+  }
 
 
   function syncCoachDropdowns() {
@@ -16064,6 +16126,8 @@ let homeworkLoadPromise = null;
 
       "ceo-progress",
 
+      "ceo-centers",
+
     ];
 
     const coachAccessiblePages = ["coach-dash", "coach-students", "coach-batches", "coach-schedule", "coach-events", "coach-attendance", "coach-homework", "coach-studypgn", "studypgn", "productivity"];
@@ -16273,6 +16337,26 @@ if (p === "stud")
           <button class="btn btn-outline-grey" onclick="window.toast && window.toast('Boardroom Slides (PPTX) coming soon', 'info')">📊 Boardroom Slides (PPTX)</button>
 
           <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data (CSV)</button>
+
+        `;
+
+        if (p === "ceo-centers")
+
+          btnArea.innerHTML = `
+
+          <button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report</button>
+
+          <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data</button>
+
+        `;
+
+        if (p === "ceo-progress")
+
+          btnArea.innerHTML = `
+
+          <button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report</button>
+
+          <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data</button>
 
         `;
 
@@ -18775,6 +18859,8 @@ setTimeout(function () {
 
       "f-learning-mode",
 
+      "f-center",
+
     ].forEach((id) => {
 
       const el = $(id);
@@ -18983,7 +19069,7 @@ setTimeout(function () {
 
       if (currentList.length === 0 && (isLoadingData || !dataCache || !dataCache.timestamp)) {
 
-        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 13}" class="text-center"><div class="loading-state"><span class="spinner"></span> Loading students...</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 14}" class="text-center"><div class="loading-state"><span class="spinner"></span> Loading students...</div></td></tr>`;
 
         return;
 
@@ -19024,6 +19110,8 @@ setTimeout(function () {
         <th>Level</th>
 
         <th>Coach</th>
+
+        <th>Center</th>
 
         <th>Join Date</th>
 
@@ -19355,6 +19443,8 @@ setTimeout(function () {
 
         const fLearningMode = $("f-learning-mode")?.value;
 
+        const fCenter = $("f-center")?.value;
+
         const fStatus = $("f-status")?.value;
 
         const fMin = parseInt($("f-min-fee")?.value) || 0;
@@ -19477,6 +19567,9 @@ setTimeout(function () {
 
             !fLearningMode || (s.learning_mode || "online") === fLearningMode;
 
+          const centerMatch =
+
+            !fCenter || String(s.center_id) === String(fCenter);
 
 
           let lastUpdatedMatch = true;
@@ -19522,6 +19615,8 @@ setTimeout(function () {
             enrollStatusMatch &&
 
             learningModeMatch &&
+
+            centerMatch &&
 
             lastUpdatedMatch
 
@@ -19617,7 +19712,7 @@ setTimeout(function () {
 
       if (!studs || studs.length === 0) {
 
-        const cols = role === "coach" ? 7 : 13;
+        const cols = role === "coach" ? 7 : 14;
 
         tbody.innerHTML =
 
@@ -20128,13 +20223,18 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
             const sessionBadge = sessionType === "Single"
 
               ? `<span class="badge badge-info" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Individual</span>`
-
               : `<span class="badge badge-success" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Group</span>`;
 
 
 
-            return `<tr>
 
+
+            // Center info
+            const centerName = s.center_name || (s.center_id ? (allCenters?.find(c => c.id === s.center_id)?.name || s.center_id) : '—');
+            const centerHtml = centerName !== '—' ? `<span style="color:var(--gold);font-weight:500;font-size:12px;">${escapeHtml(centerName)}</span>` : `<span style="color:var(--ivory-dim);">—</span>`;
+
+
+            return `<tr>
               <td>${checkboxHtml}</td>
 
               <td style="color:var(--ivory-dim);font-weight:600">${(studentCurrentPage - 1) * studentPageSize + i + 1}</td>
@@ -20144,6 +20244,8 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
               <td style="font-size:12px;">${levelText}</td>
 
               <td>${coachName}</td>
+
+              <td>${centerHtml}</td>
 
               <td style="font-size:12px; white-space:nowrap;">${joinDateText}</td>
 
@@ -20183,7 +20285,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
             console.error(`[UI] Error rendering student row ${i}:`, rowErr, s);
 
-            return `<tr><td colspan="13" style="color:var(--danger)">Error rendering student ${s.name || i}</td></tr>`;
+            return `<tr><td colspan="14" style="color:var(--danger)">Error rendering student ${s.name || i}</td></tr>`;
 
           }
 
@@ -20199,7 +20301,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       if (tbody)
 
-        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 13}" class="text-center text-danger">Failed to load students. Please refresh the page.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 14}" class="text-center text-danger">Failed to load students. Please refresh the page.</td></tr>`;
 
     } finally {
 
@@ -20738,7 +20840,6 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
             const sessionBadge = session === "Single"
 
               ? `<span class="badge badge-info" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Individual</span>`
-
               : `<span class="badge badge-success" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Group</span>`;
 
             return `<tr>
@@ -21033,6 +21134,13 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       $("e-learning-mode").value = s.learning_mode || "online";
 
+    if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
+    if ($("e-center")) $("e-center").value = s.center_id || "";
+
+    if (typeof window.toggleCenterRequiredEdit === "function")
+      window.toggleCenterRequiredEdit($("e-learning-mode")?.value || "online");
+
     // BUG FIX: Pre-fill notes so updateStudent never silently blanks them
 
     if ($("e-notes")) $("e-notes").value = getStudentCoachNotes(s);
@@ -21226,6 +21334,8 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
       admission_fee: parseInt($("e-admission-fee")?.value) || 0,
 
       learning_mode: $("e-learning-mode")?.value || s.learning_mode || "online",
+
+      center_id: $("e-center") ? ($("e-center").value || null) : (s.center_id || null),
 
       lichess_username: $("e-lichess") ? $("e-lichess").value.trim() : "",
 
@@ -22261,6 +22371,12 @@ const monthPay =
 
     if ($("m-learning-mode")) $("m-learning-mode").value = "offline";
 
+    if ($("m-center")) $("m-center").value = "";
+
+    if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
+    if (typeof window.toggleCenterRequired === "function") window.toggleCenterRequired("offline");
+
     document.querySelectorAll(".m-day-btn").forEach((btn) => btn.classList.remove("active"));
 
     if ($("m-days")) $("m-days").value = "";
@@ -22336,10 +22452,52 @@ const monthPay =
       $("m-days").value = selected;
 
     }
-
   };
 
 
+  window.toggleCenterRequired = function(learningMode) {
+
+    const centerSelect = $("m-center");
+
+    if (!centerSelect) return;
+
+    if (learningMode === "offline") {
+
+      centerSelect.style.borderColor = "var(--gold)";
+
+      centerSelect.title = "Required for offline students";
+
+    } else {
+
+      centerSelect.style.borderColor = "";
+
+      centerSelect.title = "";
+
+    }
+
+  };
+
+  window.toggleCenterRequiredEdit = function(learningMode) {
+
+    const centerSelect = $("e-center");
+
+    if (!centerSelect) return;
+
+    if (learningMode === "offline") {
+
+      centerSelect.style.borderColor = "var(--gold)";
+
+      centerSelect.title = "Required for offline students";
+
+    } else {
+
+      centerSelect.style.borderColor = "";
+
+      centerSelect.title = "";
+
+    }
+
+  };
 
   async function saveStudent() {
 
@@ -22462,6 +22620,8 @@ due_date: (function () {
       status: selectedStatus,
 
       learning_mode: $("m-learning-mode")?.value || "online",
+
+      center_id: $("m-center")?.value || null,
 
       // Session type (Group/Individual) has no dedicated column, so it is
 
@@ -41476,6 +41636,8 @@ window.deleteStudent = deleteStudent;
 
     "f-learning-mode",
 
+    "f-center",
+
     "f-min-fee",
 
     "f-max-fee",
@@ -42885,22 +43047,6 @@ function renderCeoProgressTracker() {
     });
   }
 
-  if (logs.length === 0) {
-    listEl.innerHTML = `
-      <div class="ceo-progress-empty">
-        <div>📭</div>
-        <div>No recent activity</div>
-        <div>Activity will appear here when students, coaches, fees or other records change.</div>
-      </div>
-    `;
-    // Update stat cards
-    const totalEl = $("ceo-prog-total");
-    const todayEl = $("ceo-prog-today");
-    if (totalEl) totalEl.textContent = "0";
-    if (todayEl) todayEl.textContent = "0";
-    return;
-  }
-
   // Compute stats
   const total = logs.length;
   const today = logs.filter((l) => {
@@ -42918,48 +43064,75 @@ function renderCeoProgressTracker() {
   if (totalEl) totalEl.textContent = total;
   if (todayEl) todayEl.textContent = today;
 
-  listEl.innerHTML = logs.map((l) => {
-    const rawType = String(l.table_name || l.table || "").toLowerCase();
-    const type = PROGRESS_TYPE_MAP[rawType] || "activity";
-    const label = PROGRESS_TYPE_LABELS[type] || "Activity";
-    const icon = PROGRESS_TYPE_ICONS[type] || "📝";
-    const action = String(l.action || "updated").toLowerCase();
-    const recordId = l.record_id || l.recordId || "";
-    const user = l.user_name || l.user || "system";
-    const ts = l.timestamp || "";
-    const dt = ts ? new Date(ts) : null;
-    const dateStr = dt ? dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
-    const timeStr = dt ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
-
-    let detail = "";
-    if (action.includes("insert") || action.includes("create") || action.includes("add")) {
-      detail = `New ${label} added`;
-    } else if (action.includes("update") || action.includes("edit") || action.includes("modify")) {
-      detail = `${label} details updated`;
-    } else if (action.includes("delete") || action.includes("remove")) {
-      detail = `${label} removed`;
-    } else if (action.includes("pay") || action.includes("fee")) {
-      detail = `Fee payment recorded`;
-    } else {
-      detail = `${label} ${action}`;
-    }
-    if (recordId) detail += ` (ID: ${escapeHtml(recordId)})`;
-
-    return `
-      <div class="ceo-progress-item">
-        <div class="ceo-progress-type-badge ceo-progress-type-${type}">
-          ${icon} ${label}
-        </div>
-        <div class="ceo-progress-detail">
-          <strong>${escapeHtml(detail)}</strong>
-          <span class="ceo-progress-meta">by ${escapeHtml(user)}</span>
-        </div>
-        <div class="ceo-progress-time">
-          ${dateStr}<br>${timeStr}
-        </div>
+  if (logs.length === 0) {
+    listEl.innerHTML = `
+      <div class="ceo-progress-empty">
+        <div>📭</div>
+        <div>No recent activity</div>
+        <div>Activity will appear here when students, coaches, fees or other records change.</div>
       </div>
     `;
-  }).join("");
+    return;
+  }
+
+  listEl.innerHTML = `
+    <table class="ceo-activity-table">
+      <thead>
+        <tr>
+          <th style="width:48px">#</th>
+          <th>Activity</th>
+          <th style="width:190px">Date Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${logs.map((l, i) => {
+          const rawType = String(l.table_name || l.table || "").toLowerCase();
+          const type = PROGRESS_TYPE_MAP[rawType] || "activity";
+          const label = PROGRESS_TYPE_LABELS[type] || "Activity";
+          const icon = PROGRESS_TYPE_ICONS[type] || "📝";
+          const action = String(l.action || "updated").toLowerCase();
+          const recordId = l.record_id || l.recordId || "";
+          const user = l.user_name || l.user || "system";
+          const ts = l.timestamp || "";
+          const dt = ts ? new Date(ts) : null;
+          const dateStr = dt ? dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+          const timeStr = dt ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
+
+          let detail = "";
+          if (action.includes("insert") || action.includes("create") || action.includes("add")) {
+            detail = `New ${label} added`;
+          } else if (action.includes("update") || action.includes("edit") || action.includes("modify")) {
+            detail = `${label} details updated`;
+          } else if (action.includes("delete") || action.includes("remove")) {
+            detail = `${label} removed`;
+          } else if (action.includes("pay") || action.includes("fee")) {
+            detail = `Fee payment recorded`;
+          } else {
+            detail = `${label} ${action}`;
+          }
+          if (recordId) detail += ` (ID: ${escapeHtml(recordId)})`;
+
+          return `
+            <tr class="ceo-activity-row ceo-activity-type-${type}">
+              <td style="width:48px;font-size:11px;color:var(--ivory-dim);">${i + 1}</td>
+              <td>
+                <span class="ceo-activity-badge ceo-activity-type-${type}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;white-space:nowrap;flex-shrink:0;">
+                  ${icon} ${label}
+                </span>
+                <div class="ceo-activity-detail" style="margin-top:4px;color:#e2e8f0;font-size:12px;line-height:1.4;">
+                  <strong>${escapeHtml(detail)}</strong>
+                  <span class="ceo-activity-meta" style="color:#94a3b8;font-size:10.5px;margin-top:2px;display:block;">by ${escapeHtml(user)}</span>
+                </div>
+              </td>
+              <td style="text-align:right;font-size:11px;color:#94a3b8;font-variant-numeric:tabular-nums;font-family:'Syne','Poppins',monospace;white-space:nowrap;">
+                ${dateStr}<br>${timeStr}
+              </td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
 }
 
 window.renderCeoProgressTracker = renderCeoProgressTracker;
@@ -43043,6 +43216,180 @@ window.exportCeoAcademyData = function () {
   XLSX.writeFile(ws, `chesskidoo_ceo_export_${new Date().toISOString().slice(0,10)}.xlsx`);
 };
 
+// ── CEO Centers Management ──
+window.renderCeoCentersPage = async function () {
+  const grid = $("ceo-centers-grid");
+  const empty = $("ceo-centers-empty");
+  if (!grid) return;
+
+  try {
+    const res = await apiCall("/api/centers");
+    if (!res.ok) throw new Error("Failed to load centers");
+    const data = await res.json();
+    const centers = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
+
+    allCenters = centers;
+    window.allCenters = allCenters;
+    if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
+    if (centers.length === 0) {
+      grid.innerHTML = "";
+      if (empty) empty.style.display = "block";
+      return;
+    }
+
+    if (empty) empty.style.display = "none";
+
+    grid.innerHTML = centers.map(c => {
+      const studentCount = (allStudents || []).filter(s => s.center_id === c.id).length;
+      const coachCount = (allCoaches || []).filter(coach => coach.center_id === c.id).length;
+      const statusBadge = c.status === 'active' 
+        ? '<span class="badge badge-success" style="font-size:11px;padding:4px 8px;">Active</span>'
+        : '<span class="badge badge-danger" style="font-size:11px;padding:4px 8px;">Inactive</span>';
+
+      return `
+        <div class="ceo-center-card" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;transition:all 0.2s;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+            <div>
+              <div style="font-weight:700;color:var(--gold);font-size:16px;font-family:var(--font-head);">${escapeHtml(c.name)}</div>
+              <div style="font-size:11px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:0.5px;">${escapeHtml(c.code)}</div>
+            </div>
+            ${statusBadge}
+          </div>
+          <div style="font-size:12px;color:var(--ivory2);margin-bottom:8px;">
+            ${c.city ? `📍 ${escapeHtml(c.city)}` : ''}
+            ${c.address ? ` • ${escapeHtml(c.address)}` : ''}
+          </div>
+          ${c.phone ? `<div style="font-size:12px;color:var(--ivory2);margin-bottom:4px;">📞 ${escapeHtml(c.phone)}</div>` : ''}
+          ${c.email ? `<div style="font-size:12px;color:var(--ivory2);margin-bottom:4px;">✉️ ${escapeHtml(c.email)}</div>` : ''}
+          ${c.description ? `<div style="font-size:11px;color:var(--ivory-dim);margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">${escapeHtml(c.description)}</div>` : ''}
+          <div style="display:flex;gap:16px;margin-top:16px;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--ivory-dim);">
+            <span>👨‍🎓 ${studentCount} students</span>
+            <span>👨‍🏫 ${coachCount} coaches</span>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:16px;">
+            <button class="btn btn-outline btn-sm" onclick="editCenter('${c.id}')" style="flex:1;font-size:11px;padding:6px 12px;">✏️ Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="openDeleteCenterModal('${c.id}')" style="flex:1;font-size:11px;padding:6px 12px;">🗑️ Deactivate</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (e) {
+    console.error("Failed to render centers:", e);
+    grid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--danger);">Failed to load centers</div>';
+  }
+};
+
+window.openCenterModal = function (center = null) {
+  const modal = $("center-modal");
+  if (!modal) return;
+
+  const title = $("center-modal-title");
+  const idInput = $("center-modal-id");
+  const nameInput = $("center-name");
+  const codeInput = $("center-code");
+  const cityInput = $("center-city");
+  const addressInput = $("center-address");
+  const phoneInput = $("center-phone");
+  const emailInput = $("center-email");
+  const statusInput = $("center-status");
+  const descInput = $("center-description");
+
+  if (title) title.textContent = center ? "Edit Center" : "Add Center";
+  if (idInput) idInput.value = center?.id || "";
+  if (nameInput) nameInput.value = center?.name || "";
+  if (codeInput) codeInput.value = center?.code || "";
+  if (cityInput) cityInput.value = center?.city || "";
+  if (addressInput) addressInput.value = center?.address || "";
+  if (phoneInput) phoneInput.value = center?.phone || "";
+  if (emailInput) emailInput.value = center?.email || "";
+  if (statusInput) statusInput.value = center?.status || "active";
+  if (descInput) descInput.value = center?.description || "";
+
+  openModal("center-modal");
+};
+
+window.editCenter = function (id) {
+  const center = (allCenters || []).find(c => c.id === id);
+  if (center) window.openCenterModal(center);
+};
+
+window.saveCenter = async function () {
+  const id = $("center-modal-id")?.value;
+  const name = $("center-name")?.value?.trim();
+  const code = $("center-code")?.value?.trim().toUpperCase();
+  const city = $("center-city")?.value?.trim();
+  const address = $("center-address")?.value?.trim();
+  const phone = $("center-phone")?.value?.trim();
+  const email = $("center-email")?.value?.trim();
+  const status = $("center-status")?.value || "active";
+  const description = $("center-description")?.value?.trim();
+
+  if (!name || !code) {
+    toast("Center name and code are required", "error");
+    return;
+  }
+
+  const data = { name, code, city, address, phone, email, status, description };
+
+  try {
+    let res;
+    if (id) {
+      res = await apiCall(`/api/centers?id=${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data)
+      });
+    } else {
+      res = await apiCall("/api/centers", {
+        method: "POST",
+        body: JSON.stringify(data)
+      });
+    }
+
+    if (res.ok) {
+      toast(id ? "Center updated successfully!" : "Center created successfully!", "success");
+      closeModal("center-modal");
+      window.renderCeoCentersPage();
+      // Refresh center dropdowns in student forms
+      if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save center: " + (err.error || `Server error ${res.status}`), "error");
+    }
+  } catch (e) {
+    toast("Failed to save center: " + e.message, "error");
+  }
+};
+
+let deleteCenterId = null;
+window.openDeleteCenterModal = function (id, name) {
+  deleteCenterId = id;
+  const center = (allCenters || []).find(c => String(c.id) === String(id));
+  const nameEl = $("delete-center-name");
+  if (nameEl) nameEl.textContent = name || center?.name || "";
+  openModal("confirm-delete-center-modal");
+};
+
+window.confirmDeleteCenter = async function () {
+  if (!deleteCenterId) return;
+
+  try {
+    const res = await apiCall(`/api/centers?id=${deleteCenterId}`, { method: "DELETE" });
+    if (res.ok) {
+      toast("Center deactivated successfully!", "success");
+      closeModal("confirm-delete-center-modal");
+      window.renderCeoCentersPage();
+      if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to deactivate center: " + (err.error || `Server error ${res.status}`), "error");
+    }
+  } catch (e) {
+    toast("Failed to deactivate center: " + e.message, "error");
+  }
+  deleteCenterId = null;
+};
+
 // ── Page initializer ──
 const _originalSetPage = window.setPage;
 window.setPage = function (p) {
@@ -43052,6 +43399,9 @@ window.setPage = function (p) {
   }
   if (p === "ceo-progress") {
     window.renderCeoProgressTracker();
+  }
+  if (p === "ceo-centers") {
+    window.renderCeoCentersPage();
   }
 };
 
