@@ -166,11 +166,9 @@
     <div class="nav-item admin-only" id="nav-stud" onclick="setPage('stud')"><span class="ico">👨‍🎓</span> Students</div>
     <div class="nav-item admin-only" id="nav-coach-mgmt" onclick="setPage('coach-mgmt')"><span class="ico">👨‍🏫</span> Coaches</div>
 
-    <div class="nav-item admin-only" id="nav-batches" onclick="setPage('batches')"><span class="ico">👥</span> Batch Manager</div>
-    <div class="nav-item admin-only" id="nav-schedules" onclick="setPage('schedules')"><span class="ico">📅</span> Schedule Manager</div>
-    <div class="nav-item admin-only" id="nav-events" onclick="setPage('events')"><span class="ico">🏆</span> Event Manager</div>
+    <div class="nav-item admin-only ceo-only" id="nav-academy-ops" onclick="setPage('ceo-academy-ops')"><span class="ico">🏫</span> Academy Operations</div>
+
     <div class="nav-item admin-only" id="nav-fame" onclick="setPage('fame')"><span class="ico">🏅</span> Achievements</div>
-    <div class="nav-item admin-only" id="nav-attendance" onclick="setPage('attendance')"><span class="ico">📋</span> Attendance Manager</div>
     <div class="nav-item admin-only" id="nav-homework" onclick="setPage('homework')"><span class="ico">📚</span> Homework Manager</div>
 
     <!-- ── External academy tools �──
@@ -750,6 +748,80 @@
             <span class="ceo-ribbon-item">🏆 GROW YOUR CHESS EMPIRE</span>
             <span class="ceo-ribbon-sep">◆</span>
             <span class="ceo-ribbon-item">📊 BETTER DATA BETTER FUTURE</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Academy Operations Hub -->
+    <div id="page-ceo-academy-ops" class="page admin-only ceo-only">
+      <div class="ceo-ops-page">
+        <!-- Page Header -->
+        <div class="ceo-ops-header">
+          <div class="ceo-ops-header-left">
+            <div class="ceo-ops-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
+            <div class="ceo-ops-title">
+              <div style="font-family:var(--font-head);font-weight:800;font-size:22px;color:var(--gold);letter-spacing:-0.5px;">Academy Operations</div>
+              <div style="font-size:12px;color:#94a3b8;">Manage attendance, schedules, batches, and events from one place</div>
+            </div>
+          </div>
+          <div class="ceo-ops-header-right">
+            <div class="ceo-ops-stats" style="display:flex;gap:16px;align-items:center;">
+              <div class="ceo-ops-stat">
+                <div class="ceo-ops-stat-value" id="ceo-ops-total-students">—</div>
+                <div class="ceo-ops-stat-label">Active Students</div>
+              </div>
+              <div class="ceo-ops-stat">
+                <div class="ceo-ops-stat-value" id="ceo-ops-total-coaches">—</div>
+                <div class="ceo-ops-stat-label">Active Coaches</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Operation Tabs -->
+        <div class="ceo-ops-tabs-wrap">
+          <div class="ceo-ops-tabs">
+            <button class="ceo-ops-tab active" onclick="window.switchOpsTab('attendance', this)">📋 Attendance Manager</button>
+            <button class="ceo-ops-tab" onclick="window.switchOpsTab('schedules', this)">📅 Schedule Manager</button>
+            <button class="ceo-ops-tab" onclick="window.switchOpsTab('batches', this)">👥 Batch Manager</button>
+            <button class="ceo-ops-tab" onclick="window.switchOpsTab('events', this)">🏆 Event Manager</button>
+          </div>
+        </div>
+
+        <!-- Tab Panels -->
+        <div class="ceo-ops-panels">
+          <div id="ops-panel-attendance" class="ceo-ops-panel active">
+            <div style="padding:24px;text-align:center;color:#94a3b8;">
+              <div style="font-size:32px;margin-bottom:12px;">📋</div>
+              <div style="font-weight:600;font-size:16px;">Attendance Manager</div>
+              <div style="font-size:12px;margin-top:6px;">Click below to open the full Attendance Manager</div>
+              <button class="btn btn-gold" style="margin-top:16px;padding:10px 24px;" onclick="setPage('attendance')">Open Attendance Manager</button>
+            </div>
+          </div>
+          <div id="ops-panel-schedules" class="ceo-ops-panel">
+            <div style="padding:24px;text-align:center;color:#94a3b8;">
+              <div style="font-size:32px;margin-bottom:12px;">📅</div>
+              <div style="font-weight:600;font-size:16px;">Schedule Manager</div>
+              <div style="font-size:12px;margin-top:6px;">Click below to open the full Schedule Manager</div>
+              <button class="btn btn-gold" style="margin-top:16px;padding:10px 24px;" onclick="setPage('schedules')">Open Schedule Manager</button>
+            </div>
+          </div>
+          <div id="ops-panel-batches" class="ceo-ops-panel">
+            <div style="padding:24px;text-align:center;color:#94a3b8;">
+              <div style="font-size:32px;margin-bottom:12px;">👥</div>
+              <div style="font-weight:600;font-size:16px;">Batch Manager</div>
+              <div style="font-size:12px;margin-top:6px;">Click below to open the full Batch Manager</div>
+              <button class="btn btn-gold" style="margin-top:16px;padding:10px 24px;" onclick="setPage('batches')">Open Batch Manager</button>
+            </div>
+          </div>
+          <div id="ops-panel-events" class="ceo-ops-panel">
+            <div style="padding:24px;text-align:center;color:#94a3b8;">
+              <div style="font-size:32px;margin-bottom:12px;">🏆</div>
+              <div style="font-weight:600;font-size:16px;">Event Manager</div>
+              <div style="font-size:12px;margin-top:6px;">Click below to open the full Event Manager</div>
+              <button class="btn btn-gold" style="margin-top:16px;padding:10px 24px;" onclick="setPage('events')">Open Event Manager</button>
+            </div>
           </div>
         </div>
       </div>

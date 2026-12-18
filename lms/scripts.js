@@ -44666,4 +44666,23 @@ window.setPage = function (p) {
   if (p === "ceo-staff") {
     window.renderCeoStaffPage();
   }
+  if (p === "ceo-academy-ops") {
+    window.switchOpsTab('attendance', null);
+  }
+};
+
+window.switchOpsTab = function (tabId, btnEl) {
+  // Hide all panels
+  document.querySelectorAll('.ceo-ops-panel').forEach(function (p) {
+    p.classList.remove('active');
+  });
+  // Deactivate all tab buttons
+  document.querySelectorAll('.ceo-ops-tab').forEach(function (b) {
+    b.classList.remove('active');
+  });
+  // Show selected panel
+  var panel = document.getElementById('ops-panel-' + tabId);
+  if (panel) panel.classList.add('active');
+  // Activate selected button
+  if (btnEl) btnEl.classList.add('active');
 };
