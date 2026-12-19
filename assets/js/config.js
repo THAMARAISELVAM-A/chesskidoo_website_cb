@@ -41,8 +41,8 @@ window.APP_CONFIG = {
   // UPI Payment — direct bank transfer (no gateway needed)
   // IMPORTANT: Replace ACADEMY_UPI_ID with the actual UPI VPA from your bank app
   // (e.g. ranjithas@okaxis, 9025846663@ybl, etc.)
-  ACADEMY_UPI_ID:     "saminathanranjith73@okaxis",
-  ACADEMY_UPI_NAME:   "Ranjith A S",
+  ACADEMY_UPI_ID:     "saminathanranjith73-1@okhdfcbank",
+  ACADEMY_UPI_NAME:   "RANJITH A S",
   ACADEMY_UPI_MOBILE: "9025846663",
 
   // EmailJS (public keys — safe for client-side)
