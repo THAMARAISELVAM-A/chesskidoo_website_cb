@@ -14305,6 +14305,10 @@
 
         if (!forceRefresh && now - dataCache.timestamp < CACHE_DURATION) {
 
+          if (window.refreshCeoOpsAfterSync) {
+            try { window.refreshCeoOpsAfterSync(); } catch (_) {}
+          }
+
           isLoadingData = false;
 
           return;
@@ -15236,6 +15240,14 @@
 
 
 
+          if (window.refreshCeoOpsAfterSync) {
+
+            try { window.refreshCeoOpsAfterSync(); } catch (_) {}
+
+          }
+
+
+
           if (window.autoMarkCoachAttendance) {
 
             try { await window.autoMarkCoachAttendance(); } catch (_) {}
@@ -16150,6 +16162,16 @@ let homeworkLoadPromise = null;
 
     "ceo-dash": "CEO Dashboard",
 
+    "ceo-performance": "Performance Center",
+
+    "ceo-progress": "Progress Tracker",
+
+    "ceo-centers": "Center Management",
+
+    "ceo-staff": "Staff & Departments",
+
+    "ceo-academy-ops": "Academy Operations",
+
   };
 
 
@@ -16217,6 +16239,10 @@ let homeworkLoadPromise = null;
       window.__coachViewingStudent = false;
 
     }
+
+    // If a manager page's content is currently mounted inside the CEO Academy
+    // Operations hub, move it back before showing the standalone page.
+    if (window._ceoOpsRestoreForPage) window._ceoOpsRestoreForPage(p);
 
 
 
@@ -25674,7 +25700,7 @@ due_date: (function () {
 
     const visibleEvents = eventsData.filter((e) => {
 
-      if (role === "admin" || role === "master") return true;
+      if (role === "admin" || role === "master" || role === "ceo") return true;
 
       return e.status !== "archived" && e.archived !== true;
 
@@ -25696,7 +25722,7 @@ due_date: (function () {
 
 
 
-    const isAdmin = role === "admin" || role === "master";
+    const isAdmin = role === "admin" || role === "master" || role === "ceo";
 
 
 
@@ -44758,22 +44784,146 @@ window.setPage = function (p) {
     window.renderCeoStaffPage();
   }
   if (p === "ceo-academy-ops") {
-    window.switchOpsTab('attendance', null);
+    var opsState = window._ceoOpsState || {};
+    window.switchOpsTab(opsState.active || "attendance", null);
+  }
+};
+
+// ====== CEO Academy Operations Hub: inline tab managers ======
+// Every tab renders its live manager UI inside the Academy Operations page
+// instead of navigating to a separate page. Content is mounted lazily on the
+// first open and kept mounted afterwards, so switching tabs is instant and
+// preserves filters, form inputs and scroll state. If one of the manager
+// pages is opened directly elsewhere, the same DOM nodes are moved back to it.
+window._ceoOpsTabs = {
+  attendance: { page: "attendance" },
+  schedules: { page: "schedules" },
+  batches: { page: "batches" },
+  events: { page: "events" },
+};
+window._ceoOpsState = { active: "attendance", mounted: {}, initialized: {} };
+
+window._ceoOpsTabElements = function (tabId) {
+  var cfg = window._ceoOpsTabs[tabId];
+  if (!cfg) return null;
+  return {
+    cfg: cfg,
+    src: document.getElementById("page-" + cfg.page),
+    host: document.getElementById("ops-host-" + tabId),
+    panel: document.getElementById("ops-panel-" + tabId),
+    btn: document.getElementById("ceo-ops-tab-" + tabId),
+  };
+};
+
+// Called from setPage() before a standalone manager page is shown: move the
+// live manager DOM back out of the Academy Operations host if it is there.
+window._ceoOpsRestoreForPage = function (pageId) {
+  var state = window._ceoOpsState;
+  if (!state) return;
+  Object.keys(window._ceoOpsTabs).forEach(function (tabId) {
+    var cfg = window._ceoOpsTabs[tabId];
+    if (cfg.page !== pageId || !state.mounted[tabId]) return;
+    var els = window._ceoOpsTabElements(tabId);
+    if (!els || !els.src || !els.host) return;
+    var frag = document.createDocumentFragment();
+    while (els.host.firstChild) frag.appendChild(els.host.firstChild);
+    els.src.appendChild(frag);
+    state.mounted[tabId] = false;
+    state.active = tabId;
+  });
+};
+
+window._ceoOpsMountTab = function (tabId) {
+  var state = window._ceoOpsState;
+  var els = window._ceoOpsTabElements(tabId);
+  if (!els || !els.src || !els.host) return false;
+  if (state.mounted[tabId]) return true;
+  els.host.innerHTML = "";
+  var frag = document.createDocumentFragment();
+  while (els.src.firstChild) frag.appendChild(els.src.firstChild);
+  els.host.appendChild(frag);
+  state.mounted[tabId] = true;
+  return true;
+};
+
+window._ceoOpsInitTab = function (tabId, firstOpen) {
+  if (tabId === "attendance") {
+    var dateEl = document.getElementById("att-date");
+    if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().split("T")[0];
+    if (window.renderAttendanceList) window.renderAttendanceList();
+    return;
+  }
+  if (tabId === "schedules") {
+    if (firstOpen) {
+      if (window.initSchedulePage) window.initSchedulePage();
+    } else if (window.refreshScheduleSelects) {
+      window.refreshScheduleSelects();
+    }
+    return;
+  }
+  if (tabId === "batches") {
+    if (window.renderBatchesGrid) window.renderBatchesGrid();
+    return;
+  }
+  if (tabId === "events") {
+    if (window.renderEvents) window.renderEvents();
+  }
+};
+
+window._ceoOpsUpdateHeaderCounts = function () {
+  var stuEl = document.getElementById("ceo-ops-total-students");
+  if (stuEl && Array.isArray(window.allStudents)) {
+    stuEl.textContent = String(window.allStudents.filter(function (s) {
+      return String(s.status || "active").toLowerCase() === "active";
+    }).length);
+  }
+  var coachEl = document.getElementById("ceo-ops-total-coaches");
+  if (coachEl && Array.isArray(window.allCoaches)) {
+    coachEl.textContent = String(window.allCoaches.filter(function (c) {
+      return String(c.status || "active").toLowerCase() !== "inactive";
+    }).length);
   }
 };
 
 window.switchOpsTab = function (tabId, btnEl) {
-  // Hide all panels
-  document.querySelectorAll('.ceo-ops-panel').forEach(function (p) {
-    p.classList.remove('active');
+  var state = window._ceoOpsState;
+  var tabKey = window._ceoOpsTabs[tabId] ? tabId : "attendance";
+  state.active = tabKey;
+
+  document.querySelectorAll(".ceo-ops-panel").forEach(function (panel) {
+    panel.classList.toggle("active", panel.id === "ops-panel-" + tabKey);
   });
-  // Deactivate all tab buttons
-  document.querySelectorAll('.ceo-ops-tab').forEach(function (b) {
-    b.classList.remove('active');
+  document.querySelectorAll(".ceo-ops-tab").forEach(function (btn) {
+    var isActive = btn.id === "ceo-ops-tab-" + tabKey || (btnEl && btn === btnEl);
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
-  // Show selected panel
-  var panel = document.getElementById('ops-panel-' + tabId);
-  if (panel) panel.classList.add('active');
-  // Activate selected button
-  if (btnEl) btnEl.classList.add('active');
+
+  if (window._ceoOpsMountTab(tabKey)) {
+    if (!state.initialized[tabKey]) {
+      state.initialized[tabKey] = true;
+      window._ceoOpsInitTab(tabKey, true);
+    }
+  }
+  window._ceoOpsUpdateHeaderCounts();
+};
+
+// Re-render only the active inline manager after a background data sync.
+window.refreshCeoOpsAfterSync = function () {
+  var state = window._ceoOpsState;
+  if (!state) return;
+  window._ceoOpsUpdateHeaderCounts();
+  var activePage = document.querySelector(".page.active");
+  if (!activePage || activePage.id !== "page-ceo-academy-ops") return;
+  var tabKey = state.active;
+  if (!state.initialized[tabKey] || !state.mounted[tabKey]) return;
+  if (tabKey === "schedules") {
+    if (window.refreshScheduleSelects) window.refreshScheduleSelects();
+  } else if (tabKey === "attendance") {
+    if (window.renderAttendanceList) window.renderAttendanceList();
+  } else if (tabKey === "batches") {
+    if (window.renderBatchesGrid) window.renderBatchesGrid();
+  } else if (tabKey === "events") {
+    if (window.renderEvents) window.renderEvents();
+  }
 };
