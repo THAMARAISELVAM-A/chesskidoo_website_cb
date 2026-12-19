@@ -2756,12 +2756,15 @@ CK.admin = {
     const pending = students.filter(s => s.status !== 'Paid' && s.phone_number);
     if (!pending.length) return CK.showToast('No pending students with phone numbers.', 'warning');
     let sent = 0;
+    const upiId = (window.APP_CONFIG || {}).ACADEMY_UPI_ID || 'saminathanranjith73@okaxis';
+    const upiName = (window.APP_CONFIG || {}).ACADEMY_UPI_NAME || 'Ranjith A S';
+    const upiMobile = (window.APP_CONFIG || {}).ACADEMY_UPI_MOBILE || '9025846663';
     pending.forEach(s => {
       const phone = s.phone_number.replace(/\D/g, '');
       const waNum = phone.startsWith('91') ? phone : '91' + phone;
       const feeVal = parseInt(s.monthly_fee || s.fee || s.fees || s.tuition_fee || 0) || 1500;
       const studentName = s.full_name || 'Student';
-      const msg = `Hello! This is ChessKidoo Academy. This is a friendly reminder that the monthly chess tuition fee of ₹${feeVal} for ${studentName} is due. Please complete the payment to continue classes. Thank you!`;
+      const msg = `Hello! This is ChessKidoo Academy. This is a friendly fee reminder for ${studentName}: the monthly chess tuition fee of ₹${feeVal} is due. To pay, please use our UPI ID: ${upiId} (${upiName}), or call ${upiMobile}. Please complete the payment to continue classes. Thank you!`;
       window.open(`https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`, '_blank');
       sent++;
     });

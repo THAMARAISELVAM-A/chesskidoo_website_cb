@@ -709,9 +709,9 @@ CK.parents = (() => {
             <div class="pay-upi-payee-card">
               <div class="pay-upi-payee-avatar">R</div>
               <div class="pay-upi-payee-info">
-                <div class="pay-upi-payee-name">Ranjith A S</div>
+                <div class="pay-upi-payee-name">${_e(upiName)}</div>
                 <div class="pay-upi-payee-id"><span>${_e(upiId)}</span></div>
-                <div class="pay-upi-payee-phone">📱 Academy Verified UPI</div>
+                <div class="pay-upi-payee-phone">${_e(upiMobile)}</div>
               </div>
               <div class="pay-upi-payee-verified">
                 <span class="pay-upi-tick">✓</span>
