@@ -43085,12 +43085,54 @@ const PROGRESS_TYPE_ICONS = {
   event: "🏆",
 };
 
+window.ceoProgPage = 1;
+window.ceoProgPageSize = 20;
+
+function ceoProgRelativeTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "";
+  const diff = Date.now() - d.getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return mins + " min ago";
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return days + " days ago";
+  if (days < 30) return Math.floor(days / 7) + (Math.floor(days / 7) === 1 ? " week ago" : " weeks ago");
+  const months = Math.floor(days / 30);
+  if (months < 12) return months + (months === 1 ? " month ago" : " months ago");
+  const years = Math.floor(months / 12);
+  return years + (years === 1 ? " year ago" : " years ago");
+}
+
+function ceoProgGroupLabel(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "";
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const dayDiff = Math.floor((startOfToday - startOfDay(d)) / 86400000);
+  if (dayDiff === 0) return "Today";
+  if (dayDiff === 1) return "Yesterday";
+  if (dayDiff > 1 && dayDiff < 7) return d.toLocaleDateString("en-IN", { weekday: "long" });
+  if (dayDiff > 7 && dayDiff < 30) return "This week";
+  if (dayDiff > 30 && dayDiff < 365) return "This month";
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
 function renderCeoProgressTracker() {
   const listEl = $("ceo-progress-list");
+  const paginationEl = $("ceo-prog-pagination");
+  const summaryEl = $("ceo-prog-summary");
   if (!listEl) return;
 
   const typeFilter = $("ceo-prog-type-filter") ? $("ceo-prog-type-filter").value : "all";
   const dateFilter = $("ceo-prog-date-filter") ? $("ceo-prog-date-filter").value : "";
+  const searchTerm = ($("ceo-prog-search") ? $("ceo-prog-search").value : "").trim().toLowerCase();
 
   let logs = [];
   try {
@@ -43098,34 +43140,31 @@ function renderCeoProgressTracker() {
   } catch (_) {
     logs = [];
   }
-
   if (!Array.isArray(logs)) logs = [];
 
-  // Newest first
   logs = logs.slice().sort((a, b) => {
     const ta = new Date(a.timestamp || 0).getTime();
     const tb = new Date(b.timestamp || 0).getTime();
     return tb - ta;
   });
 
-  // Filter by type
-  if (typeFilter && typeFilter !== "all") {
+  // Apply filters
+  logs = logs.filter((l) => {
+    const t = PROGRESS_TYPE_MAP[String(l.table_name || l.table || "").toLowerCase()];
+    if (typeFilter && typeFilter !== "all" && t !== typeFilter) return false;
+    if (dateFilter) return String(l.timestamp || "").slice(0, 10) === dateFilter.slice(0, 10);
+    return true;
+  });
+
+  if (searchTerm) {
     logs = logs.filter((l) => {
-      const t = PROGRESS_TYPE_MAP[String(l.table_name || l.table || "").toLowerCase()];
-      return t === typeFilter;
+      const haystack = String(
+        l.record_id || l.recordId || l.description || l.action || l.table_name || l.table || l.user_name || l.user || ""
+      ).toLowerCase();
+      return haystack.includes(searchTerm);
     });
   }
 
-  // Filter by date (date input gives "YYYY-MM-DD")
-  if (dateFilter) {
-    const filterDate = dateFilter.slice(0, 10); // "YYYY-MM-DD"
-    logs = logs.filter((l) => {
-      const ts = l.timestamp || "";
-      return ts.slice(0, 10) === filterDate;
-    });
-  }
-
-  // Compute stats
   const total = logs.length;
   const today = logs.filter((l) => {
     const ts = l.timestamp || "";
@@ -43142,12 +43181,54 @@ function renderCeoProgressTracker() {
   if (totalEl) totalEl.textContent = total;
   if (todayEl) todayEl.textContent = today;
 
+  // Summary by type
+  if (summaryEl) {
+    const counts = {};
+    logs.forEach((l) => {
+      const t = PROGRESS_TYPE_MAP[String(l.table_name || l.table || "").toLowerCase()] || "activity";
+      counts[t] = (counts[t] || 0) + 1;
+    });
+    summaryEl.innerHTML = Object.entries(PROGRESS_TYPE_LABELS)
+      .filter(([k]) => counts[k])
+      .map(([k, label]) => {
+        const count = counts[k];
+        return `<div class="ceo-progress-summary-chip">
+          <span style="font-size:14px;">${PROGRESS_TYPE_ICONS[k] || "📝"}</span>
+          <span>${label}</span>
+          <span style="font-weight:700;color:var(--gold);">${count}</span>
+        </div>`;
+      }).join("") || '<div style="font-size:11px;color:#94a3b8;">No activity to summarize.</div>';
+  }
+
+  // Reset page when filters/size change via re-render; clamp page
+  const pageSizeEl = $("ceo-prog-page-size");
+  const pageSize = pageSizeEl ? Number(pageSizeEl.value) : 20;
+  if (!Number.isFinite(pageSize) || pageSize < 1) pageSize = 20;
+  window.ceoProgPageSize = pageSize;
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (window.ceoProgPage > totalPages) window.ceoProgPage = totalPages;
+  if (window.ceoProgPage < 1) window.ceoProgPage = 1;
+  const startIdx = (window.ceoProgPage - 1) * pageSize;
+  const pageLogs = logs.slice(startIdx, startIdx + pageSize);
+
+  if (paginationEl) {
+    paginationEl.style.display = total > pageSize ? "flex" : "none";
+    const prevBtn = $("ceo-prog-prev-btn");
+    const nextBtn = $("ceo-prog-next-btn");
+    const pageInfo = $("ceo-prog-page-info");
+    if (prevBtn) prevBtn.disabled = window.ceoProgPage <= 1;
+    if (nextBtn) nextBtn.disabled = window.ceoProgPage >= totalPages;
+    if (pageInfo) pageInfo.textContent = `Page ${window.ceoProgPage} of ${totalPages}`;
+  }
+
   if (logs.length === 0) {
+    if (paginationEl) paginationEl.style.display = "none";
     listEl.innerHTML = `
       <div class="ceo-progress-empty">
         <div>📭</div>
-        <div>No recent activity</div>
-        <div>Activity will appear here when students, coaches, fees or other records change.</div>
+        <div>No activity found</div>
+        <div>${searchTerm || typeFilter !== "all" || dateFilter ? "Try adjusting your filters or search." : "Activity will appear here when students, coaches, fees or other records change."}</div>
       </div>
     `;
     return;
@@ -43159,11 +43240,12 @@ function renderCeoProgressTracker() {
         <tr>
           <th style="width:48px">#</th>
           <th>Activity</th>
-          <th style="width:190px">Date Time</th>
+          <th style="width:190px">Relative</th>
+          <th style="width:170px">Date Time</th>
         </tr>
       </thead>
       <tbody>
-        ${logs.map((l, i) => {
+        ${pageLogs.map((l, i) => {
           const rawType = String(l.table_name || l.table || "").toLowerCase();
           const type = PROGRESS_TYPE_MAP[rawType] || "activity";
           const label = PROGRESS_TYPE_LABELS[type] || "Activity";
@@ -43190,9 +43272,10 @@ function renderCeoProgressTracker() {
           }
           if (recordId) detail += ` (ID: ${escapeHtml(recordId)})`;
 
+          const rowIdx = startIdx + i + 1;
           return `
             <tr class="ceo-activity-row ceo-activity-type-${type}">
-              <td style="width:48px;font-size:11px;color:var(--ivory-dim);">${i + 1}</td>
+              <td style="width:48px;font-size:11px;color:var(--ivory-dim);">${rowIdx}</td>
               <td>
                 <span class="ceo-activity-badge ceo-activity-type-${type}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;white-space:nowrap;flex-shrink:0;">
                   ${icon} ${label}
@@ -43201,6 +43284,9 @@ function renderCeoProgressTracker() {
                   <strong>${escapeHtml(detail)}</strong>
                   <span class="ceo-activity-meta" style="color:#94a3b8;font-size:10.5px;margin-top:2px;display:block;">by ${escapeHtml(user)}</span>
                 </div>
+              </td>
+              <td style="text-align:right;font-size:11px;color:#94a3b8;white-space:nowrap;">
+                ${ceoProgRelativeTime(ts)}
               </td>
               <td style="text-align:right;font-size:11px;color:#94a3b8;font-variant-numeric:tabular-nums;font-family:'Syne','Poppins',monospace;white-space:nowrap;">
                 ${dateStr}<br>${timeStr}
@@ -43214,7 +43300,12 @@ function renderCeoProgressTracker() {
 }
 
 window.renderCeoProgressTracker = renderCeoProgressTracker;
+window.ceoProgResetAndRender = function () {
+  window.ceoProgPage = 1;
+  renderCeoProgressTracker();
+};
 window.refreshCeoProgressTracker = function () {
+  window.ceoProgPage = 1;
   renderCeoProgressTracker();
   if (window.toast) window.toast("Progress tracker refreshed", "info");
 };
@@ -44658,7 +44749,7 @@ window.setPage = function (p) {
     window.renderCeoPerformancePage();
   }
   if (p === "ceo-progress") {
-    window.renderCeoProgressTracker();
+    window.ceoProgResetAndRender();
   }
   if (p === "ceo-centers") {
     window.renderCeoCentersPage();

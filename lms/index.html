@@ -855,7 +855,7 @@
         <div class="ceo-progress-filters-bar">
           <div class="ceo-progress-filter-group">
             <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Activity Type</label>
-            <select id="ceo-prog-type-filter" onchange="window.renderCeoProgressTracker()">
+            <select id="ceo-prog-type-filter" onchange="window.ceoProgResetAndRender()">
               <option value="all">All Activity Types</option>
               <option value="student">👨‍🎓 Student</option>
               <option value="coach">👨‍🏫 Coach</option>
@@ -866,14 +866,21 @@
             </select>
           </div>
           <div class="ceo-progress-filter-group">
+            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Search</label>
+            <input type="text" id="ceo-prog-search" placeholder="Search activity..." oninput="window.ceoProgResetAndRender()" style="padding:10px 14px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:8px; font-size:13px; min-width:180px;">
+          </div>
+          <div class="ceo-progress-filter-group">
             <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Date</label>
-            <input type="date" id="ceo-prog-date-filter" onchange="window.renderCeoProgressTracker()">
+            <input type="date" id="ceo-prog-date-filter" onchange="window.ceoProgResetAndRender()">
           </div>
           <div class="ceo-progress-filter-group">
             <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">&nbsp;</label>
             <button class="btn btn-gold" onclick="window.refreshCeoProgressTracker()" style="width:100%;padding:10px 16px;">Refresh</button>
           </div>
         </div>
+
+        <!-- Summary by Type -->
+        <div class="ceo-progress-summary-row" id="ceo-prog-summary"></div>
 
         <!-- Progress List -->
         <div class="ceo-progress-list-wrap">
@@ -883,7 +890,24 @@
               <div style="font-weight:600; color:#e2e8f0;">No recent activity</div>
               <div style="font-size:12px; color:#94a3b8; margin-top:6px;">Activity will appear here when students, coaches, fees or other records change.</div>
             </div>
-       </div>
+        </div>
+
+        <!-- Pagination -->
+        <div class="ceo-progress-pagination" id="ceo-prog-pagination" style="display:none;">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <label style="font-size:11px;color:#94a3b8;">Rows per page:</label>
+            <select id="ceo-prog-page-size" onchange="window.ceoProgPage=1;window.renderCeoProgressTracker()" style="padding:8px 12px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:8px; font-size:12px;">
+              <option value="20">20</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-outline" onclick="window.ceoProgPage--;window.renderCeoProgressTracker();" id="ceo-prog-prev-btn" style="padding:6px 14px;font-size:12px;" disabled>← Prev</button>
+            <span id="ceo-prog-page-info" style="font-size:12px;color:#94a3b8;font-variant-numeric:tabular-nums;">Page 1 of 1</span>
+            <button class="btn btn-outline" onclick="window.ceoProgPage++;window.renderCeoProgressTracker();" id="ceo-prog-next-btn" style="padding:6px 14px;font-size:12px;">Next →</button>
+          </div>
+        </div>
      </div>
    </div>
  </div>
