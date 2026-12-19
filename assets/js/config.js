@@ -43,7 +43,7 @@ window.APP_CONFIG = {
   // (e.g. ranjithas@okaxis, 9025846663@ybl, etc.)
   ACADEMY_UPI_ID:     "saminathanranjith73-1@okhdfcbank",
   ACADEMY_UPI_NAME:   "RANJITH A S",
-  ACADEMY_UPI_MOBILE: "9025846663",
+  ACADEMY_UPI_MOBILE: "+91 90258 46663",
 
   // EmailJS (public keys — safe for client-side)
   EMAILJS_SERVICE:  "service_7mn07q9",
