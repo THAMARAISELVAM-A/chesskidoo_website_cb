@@ -649,6 +649,9 @@
 
     const container = $("toast-container") || createToastContainer();
 
+    // Avoid stacking identical toasts (e.g. duplicate render hook firing twice).
+    if (Array.from(container.querySelectorAll(".toast-msg")).some((n) => n.textContent === msg)) return;
+
     const el = document.createElement("div");
 
     el.className = `toast toast-${type}`;
@@ -42923,9 +42926,12 @@ function renderCeoDashboard() {
 
   // ── Update Stat Cards ──
   const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  const centersList = window.allCenters || allCenters || [];
+  const activeCenters = centersList.filter((c) => String(c.status || "active").toLowerCase() !== "inactive").length;
   setText("ceo-total-students", activeStudents.length);
   setText("ceo-students-badge", `+${activeThisMonth.length} this month`);
-  setText("ceo-centers-badge", "+0 new center");
+  setText("ceo-total-centers", activeCenters);
+  setText("ceo-centers-badge", `${activeCenters} active`);
   setText("ceo-total-coaches", activeCoaches.length);
   setText("ceo-coaches-badge", `${coachesOnLeave.length} on leave`);
   setText("ceo-monthly-revenue", `₹${revenueThisMonth.toLocaleString()}`);
@@ -43219,11 +43225,11 @@ function renderCeoProgressTracker() {
       .map(([k, label]) => {
         const count = counts[k];
         return `<div class="ceo-progress-summary-chip">
-          <span style="font-size:14px;">${PROGRESS_TYPE_ICONS[k] || "📝"}</span>
+          <span class="ceo-chip-icon">${PROGRESS_TYPE_ICONS[k] || "📝"}</span>
           <span>${label}</span>
-          <span style="font-weight:700;color:var(--gold);">${count}</span>
+          <span class="ceo-chip-count">${count}</span>
         </div>`;
-      }).join("") || '<div style="font-size:11px;color:#94a3b8;">No activity to summarize.</div>';
+      }).join("") || '<div class="ceo-progress-summary-empty">No activity to summarize yet.</div>';
   }
 
   // Reset page when filters/size change via re-render; clamp page
@@ -43300,23 +43306,21 @@ function renderCeoProgressTracker() {
 
           const rowIdx = startIdx + i + 1;
           return `
-            <tr class="ceo-activity-row ceo-activity-type-${type}">
-              <td style="width:48px;font-size:11px;color:var(--ivory-dim);">${rowIdx}</td>
+            <tr class="ceo-activity-row">
+              <td class="ceo-activity-index">${rowIdx}</td>
               <td>
-                <span class="ceo-activity-badge ceo-activity-type-${type}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;white-space:nowrap;flex-shrink:0;">
-                  ${icon} ${label}
-                </span>
-                <div class="ceo-activity-detail" style="margin-top:4px;color:#e2e8f0;font-size:12px;line-height:1.4;">
-                  <strong>${escapeHtml(detail)}</strong>
-                  <span class="ceo-activity-meta" style="color:#94a3b8;font-size:10.5px;margin-top:2px;display:block;">by ${escapeHtml(user)}</span>
+                <div class="ceo-activity-main">
+                  <span class="ceo-activity-badge ceo-activity-type-${type}">
+                    ${icon} ${label}
+                  </span>
+                  <span class="ceo-activity-detail">
+                    <strong>${escapeHtml(detail)}</strong>
+                    <span class="ceo-activity-meta">by ${escapeHtml(user)}</span>
+                  </span>
                 </div>
               </td>
-              <td style="text-align:right;font-size:11px;color:#94a3b8;white-space:nowrap;">
-                ${ceoProgRelativeTime(ts)}
-              </td>
-              <td style="text-align:right;font-size:11px;color:#94a3b8;font-variant-numeric:tabular-nums;font-family:'Syne','Poppins',monospace;white-space:nowrap;">
-                ${dateStr}<br>${timeStr}
-              </td>
+              <td class="ceo-activity-relative">${ceoProgRelativeTime(ts)}</td>
+              <td class="ceo-activity-datetime">${dateStr}<br>${timeStr}</td>
             </tr>
           `;
         }).join("")}
@@ -43438,40 +43442,43 @@ window.renderCeoCentersPage = async function () {
     grid.innerHTML = centers.map(c => {
       const studentCount = (allStudents || []).filter(s => s.center_id === c.id).length;
       const coachCount = (allCoaches || []).filter(coach => coach.center_id === c.id).length;
-      const statusBadge = c.status === 'active' 
-        ? '<span class="badge badge-success" style="font-size:11px;padding:4px 8px;">Active</span>'
-        : '<span class="badge badge-danger" style="font-size:11px;padding:4px 8px;">Inactive</span>';
+      const isActive = c.status === 'active';
+      const statusBadge = `<span class="ceo-status-badge ${isActive ? 'active' : 'inactive'}">${isActive ? 'Active' : 'Inactive'}</span>`;
+      const locationParts = [];
+      if (c.city) locationParts.push(escapeHtml(c.city));
+      if (c.address) locationParts.push(escapeHtml(c.address));
 
       return `
-        <div class="ceo-center-card" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;transition:all 0.2s;">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+        <div class="ceo-entity-card ceo-center-card">
+          <div class="ceo-entity-card-top">
             <div>
-              <div style="font-weight:700;color:var(--gold);font-size:16px;font-family:var(--font-head);">${escapeHtml(c.name)}</div>
-              <div style="font-size:11px;color:var(--ivory-dim);text-transform:uppercase;letter-spacing:0.5px;">${escapeHtml(c.code)}</div>
+              <div class="ceo-entity-title">${escapeHtml(c.name)}</div>
+              <div class="ceo-entity-code">${escapeHtml(c.code || "—")}</div>
             </div>
             ${statusBadge}
           </div>
-          <div style="font-size:12px;color:var(--ivory2);margin-bottom:8px;">
-            ${c.city ? `📍 ${escapeHtml(c.city)}` : ''}
-            ${c.address ? ` • ${escapeHtml(c.address)}` : ''}
+          ${locationParts.length || c.phone || c.email ? `
+            <div class="ceo-entity-meta">
+              ${locationParts.length ? `<div class="ceo-entity-meta-row"><span>📍</span><span>${locationParts.join(" • ")}</span></div>` : ''}
+              ${c.phone ? `<div class="ceo-entity-meta-row"><span>📞</span><span>${escapeHtml(c.phone)}</span></div>` : ''}
+              ${c.email ? `<div class="ceo-entity-meta-row"><span>✉️</span><span>${escapeHtml(c.email)}</span></div>` : ''}
+            </div>
+          ` : ''}
+          ${c.description ? `<div class="ceo-entity-desc">${escapeHtml(c.description)}</div>` : ''}
+          <div class="ceo-entity-stats">
+            <span><strong>${studentCount}</strong> students</span>
+            <span><strong>${coachCount}</strong> coaches</span>
           </div>
-          ${c.phone ? `<div style="font-size:12px;color:var(--ivory2);margin-bottom:4px;">📞 ${escapeHtml(c.phone)}</div>` : ''}
-          ${c.email ? `<div style="font-size:12px;color:var(--ivory2);margin-bottom:4px;">✉️ ${escapeHtml(c.email)}</div>` : ''}
-          ${c.description ? `<div style="font-size:11px;color:var(--ivory-dim);margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">${escapeHtml(c.description)}</div>` : ''}
-          <div style="display:flex;gap:16px;margin-top:16px;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--ivory-dim);">
-            <span>👨‍🎓 ${studentCount} students</span>
-            <span>👨‍🏫 ${coachCount} coaches</span>
-          </div>
-          <div style="display:flex;gap:8px;margin-top:16px;">
-            <button class="btn btn-outline btn-sm" onclick="editCenter('${c.id}')" style="flex:1;font-size:11px;padding:6px 12px;">✏️ Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="openDeleteCenterModal('${c.id}')" style="flex:1;font-size:11px;padding:6px 12px;">🗑️ Deactivate</button>
+          <div class="ceo-entity-actions">
+            <button type="button" class="ceo-mini-btn" onclick="editCenter('${c.id}')">✏️ Edit</button>
+            <button type="button" class="ceo-mini-btn danger" onclick="openDeleteCenterModal('${c.id}')">🗑️ Deactivate</button>
           </div>
         </div>
       `;
     }).join("");
   } catch (e) {
     console.error("Failed to render centers:", e);
-    grid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--danger);">Failed to load centers</div>';
+    grid.innerHTML = '<div class="ceo-empty-state" style="grid-column:1 / -1;"><div class="ceo-empty-icon">⚠️</div><div class="ceo-empty-title">Failed to load centers</div><div class="ceo-empty-sub">Please refresh and try again.</div></div>';
   }
 };
 
@@ -44116,7 +44123,9 @@ function _renderCeoPerfTab(model) {
   if (!content) return;
   const tab = window._ceoPerfState.tab || "centers";
   document.querySelectorAll("#ceo-perf-tabs .ceo-perf-tab").forEach((btn) => {
-    btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+    const isActive = btn.getAttribute("data-tab") === tab;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
 
   if (tab === "coaches") {
@@ -44456,18 +44465,18 @@ function _renderDeptGrid() {
     const count = (st.staff || []).filter((s) => String(s.department_id || "") === String(d.id)).length;
     const active = String(d.status || "active").toLowerCase() !== "inactive";
     return `
-      <div class="ceo-dept-card${active ? "" : " inactive"}">
-        <div class="ceo-dept-card-top">
+      <div class="ceo-entity-card ceo-dept-card${active ? "" : " inactive"}">
+        <div class="ceo-entity-card-top">
           <div>
-            <div class="ceo-dept-name">${escapeHtml(d.name)}</div>
-            <div class="ceo-dept-meta">${count} employee${count === 1 ? "" : "s"}</div>
+            <div class="ceo-entity-title">${escapeHtml(d.name)}</div>
+            <div class="ceo-entity-sub">${count} employee${count === 1 ? "" : "s"}</div>
           </div>
           ${_staffStatusBadge(d.status)}
         </div>
-        ${d.description ? `<div class="ceo-dept-desc">${escapeHtml(d.description)}</div>` : ""}
-        <div class="ceo-dept-actions">
-          <button type="button" class="btn btn-outline btn-sm" onclick="window.editDepartment('${_escAttr(d.id)}')">✏️ Edit</button>
-          ${active ? `<button type="button" class="btn btn-danger btn-sm" onclick="window.openDeleteDepartmentModal('${_escAttr(d.id)}')">🗑️ Deactivate</button>` : ""}
+        ${d.description ? `<div class="ceo-entity-desc">${escapeHtml(d.description)}</div>` : ""}
+        <div class="ceo-entity-actions">
+          <button type="button" class="ceo-mini-btn" onclick="window.editDepartment('${_escAttr(d.id)}')">✏️ Edit</button>
+          ${active ? `<button type="button" class="ceo-mini-btn danger" onclick="window.openDeleteDepartmentModal('${_escAttr(d.id)}')">🗑️ Deactivate</button>` : ""}
         </div>
       </div>
     `;

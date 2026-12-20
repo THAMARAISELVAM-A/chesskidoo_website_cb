@@ -32,7 +32,7 @@
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
   <link href="/lms/fonts/fonts.css" rel="stylesheet"/>
-  <link rel="stylesheet" href="/lms/styles.css?v=20261219a"/>
+  <link rel="stylesheet" href="/lms/styles.css?v=20261220a"/>
 
    <!-- Local Libraries (self-hosted) -->
    <script src="/lms/lib/chess.min.js"></script>
@@ -618,7 +618,7 @@
 
     <!-- CEO Dashboard -->
     <div id="page-ceo-dash" class="page admin-only ceo-only">
-      <div class="ceo-dashboard">
+      <div class="ceo-dashboard ceo-page">
         <!-- Header Banner -->
         <div class="ceo-header">
           <div class="ceo-header-inner">
@@ -702,7 +702,7 @@
             <h4 class="ceo-kpi-title">Homework Completion</h4>
             <div class="ceo-circular-progress">
               <canvas id="ceo-kpi-homework" width="140" height="140"></canvas>
-              <div class="ceo-circular-text"><span id="ceo-homework-pct"></i want that progrespan><span></span></div>
+              <div class="ceo-circular-text"><span id="ceo-homework-pct"></span><span></span></div>
             </div>
           </div>
           <div class="ceo-kpi-card">
@@ -755,25 +755,25 @@
 
     <!-- CEO Academy Operations Hub -->
     <div id="page-ceo-academy-ops" class="page admin-only ceo-only">
-      <div class="ceo-ops-page">
+      <div class="ceo-ops-page ceo-page">
         <!-- Page Header -->
-        <div class="ceo-ops-header">
-          <div class="ceo-ops-header-left">
-            <div class="ceo-ops-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
-            <div class="ceo-ops-title">
-              <div style="font-family:var(--font-head);font-weight:800;font-size:22px;color:var(--gold);letter-spacing:-0.5px;">Academy Operations</div>
-              <div style="font-size:12px;color:#94a3b8;">Manage attendance, schedules, batches, and events from one place</div>
+        <div class="ceo-page-header ceo-ops-header">
+          <div class="ceo-page-head-left">
+            <button type="button" class="ceo-back-btn ceo-ops-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading">
+              <h1 class="ceo-page-title">Academy Operations</h1>
+              <p class="ceo-page-sub">Manage attendance, schedules, batches, and events from one place</p>
             </div>
           </div>
-          <div class="ceo-ops-header-right">
-            <div class="ceo-ops-stats" style="display:flex;gap:16px;align-items:center;">
-              <div class="ceo-ops-stat">
-                <div class="ceo-ops-stat-value" id="ceo-ops-total-students">—</div>
-                <div class="ceo-ops-stat-label">Active Students</div>
+          <div class="ceo-page-head-right ceo-ops-header-right">
+            <div class="ceo-head-stats ceo-ops-stats">
+              <div class="ceo-head-stat ceo-ops-stat">
+                <div class="ceo-head-stat-value ceo-ops-stat-value" id="ceo-ops-total-students">—</div>
+                <div class="ceo-head-stat-label ceo-ops-stat-label">Active Students</div>
               </div>
-              <div class="ceo-ops-stat">
-                <div class="ceo-ops-stat-value" id="ceo-ops-total-coaches">—</div>
-                <div class="ceo-ops-stat-label">Active Coaches</div>
+              <div class="ceo-head-stat ceo-ops-stat">
+                <div class="ceo-head-stat-value ceo-ops-stat-value" id="ceo-ops-total-coaches">—</div>
+                <div class="ceo-head-stat-label ceo-ops-stat-label">Active Coaches</div>
               </div>
             </div>
           </div>
@@ -781,11 +781,11 @@
 
         <!-- Operation Tabs -->
         <div class="ceo-ops-tabs-wrap">
-          <div class="ceo-ops-tabs" role="tablist" aria-label="Academy Operations">
-            <button type="button" class="ceo-ops-tab active" id="ceo-ops-tab-attendance" data-ops-tab="attendance" role="tab" aria-selected="true" aria-controls="ops-panel-attendance" onclick="window.switchOpsTab('attendance', this)">📋 Attendance Manager</button>
-            <button type="button" class="ceo-ops-tab" id="ceo-ops-tab-schedules" data-ops-tab="schedules" role="tab" aria-selected="false" aria-controls="ops-panel-schedules" onclick="window.switchOpsTab('schedules', this)">📅 Schedule Manager</button>
-            <button type="button" class="ceo-ops-tab" id="ceo-ops-tab-batches" data-ops-tab="batches" role="tab" aria-selected="false" aria-controls="ops-panel-batches" onclick="window.switchOpsTab('batches', this)">👥 Batch Manager</button>
-            <button type="button" class="ceo-ops-tab" id="ceo-ops-tab-events" data-ops-tab="events" role="tab" aria-selected="false" aria-controls="ops-panel-events" onclick="window.switchOpsTab('events', this)">🏆 Event Manager</button>
+          <div class="ceo-ops-tabs ceo-tabs" role="tablist" aria-label="Academy Operations">
+            <button type="button" class="ceo-ops-tab ceo-tab active" id="ceo-ops-tab-attendance" data-ops-tab="attendance" role="tab" aria-selected="true" aria-controls="ops-panel-attendance" onclick="window.switchOpsTab('attendance', this)">📋 Attendance Manager</button>
+            <button type="button" class="ceo-ops-tab ceo-tab" id="ceo-ops-tab-schedules" data-ops-tab="schedules" role="tab" aria-selected="false" aria-controls="ops-panel-schedules" onclick="window.switchOpsTab('schedules', this)">📅 Schedule Manager</button>
+            <button type="button" class="ceo-ops-tab ceo-tab" id="ceo-ops-tab-batches" data-ops-tab="batches" role="tab" aria-selected="false" aria-controls="ops-panel-batches" onclick="window.switchOpsTab('batches', this)">👥 Batch Manager</button>
+            <button type="button" class="ceo-ops-tab ceo-tab" id="ceo-ops-tab-events" data-ops-tab="events" role="tab" aria-selected="false" aria-controls="ops-panel-events" onclick="window.switchOpsTab('events', this)">🏆 Event Manager</button>
           </div>
         </div>
 
@@ -826,33 +826,35 @@
 
     <!-- CEO Progress Tracker -->
     <div id="page-ceo-progress" class="page admin-only ceo-only">
-      <div class="ceo-progress-page">
+      <div class="ceo-progress-page ceo-page">
         <!-- Page Header -->
-        <div class="ceo-progress-header">
-          <div class="ceo-progress-header-left">
-            <div class="ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
-            <div class="ceo-progress-title">
-              <div style="font-family:var(--font-head);font-weight:800;font-size:22px;color:var(--gold);letter-spacing:-0.5px;">Progress Tracker</div>
-              <div style="font-size:12px;color:#94a3b8;">Academy activity log — student, coach, payment, attendance, batch &amp; event changes</div>
+        <div class="ceo-page-header ceo-progress-header">
+          <div class="ceo-page-head-left ceo-progress-header-left">
+            <button type="button" class="ceo-back-btn ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading ceo-progress-title">
+              <h1 class="ceo-page-title">Progress Tracker</h1>
+              <p class="ceo-page-sub">Academy activity log — student, coach, payment, attendance, batch &amp; event changes</p>
             </div>
           </div>
-          <div class="ceo-progress-header-right">
-            <div class="ceo-progress-stat">
-              <div class="ceo-progress-stat-value" id="ceo-prog-total">0</div>
-              <div class="ceo-progress-stat-label">Total Events</div>
-            </div>
-            <div class="ceo-progress-stat">
-              <div class="ceo-progress-stat-value" id="ceo-prog-today">0</div>
-              <div class="ceo-progress-stat-label">Today</div>
+          <div class="ceo-page-head-right ceo-progress-header-right">
+            <div class="ceo-head-stats">
+              <div class="ceo-head-stat ceo-progress-stat">
+                <div class="ceo-head-stat-value ceo-progress-stat-value" id="ceo-prog-total">0</div>
+                <div class="ceo-head-stat-label ceo-progress-stat-label">Total Events</div>
+              </div>
+              <div class="ceo-head-stat ceo-progress-stat">
+                <div class="ceo-head-stat-value ceo-progress-stat-value" id="ceo-prog-today">0</div>
+                <div class="ceo-head-stat-label ceo-progress-stat-label">Today</div>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- Filters -->
-        <div class="ceo-progress-filters-bar">
-          <div class="ceo-progress-filter-group">
-            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Activity Type</label>
-            <select id="ceo-prog-type-filter" onchange="window.ceoProgResetAndRender()">
+        <div class="ceo-toolbar ceo-progress-filters-bar">
+          <div class="ceo-field ceo-progress-filter-group">
+            <label class="ceo-field-label" for="ceo-prog-type-filter">Activity Type</label>
+            <select id="ceo-prog-type-filter" class="ceo-input" onchange="window.ceoProgResetAndRender()">
               <option value="all">All Activity Types</option>
               <option value="student">👨‍🎓 Student</option>
               <option value="coach">👨‍🏫 Coach</option>
@@ -862,17 +864,16 @@
               <option value="event">🏆 Event</option>
             </select>
           </div>
-          <div class="ceo-progress-filter-group">
-            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Search</label>
-            <input type="text" id="ceo-prog-search" placeholder="Search activity..." oninput="window.ceoProgResetAndRender()" style="padding:10px 14px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:8px; font-size:13px; min-width:180px;">
+          <div class="ceo-field ceo-progress-filter-group">
+            <label class="ceo-field-label" for="ceo-prog-search">Search</label>
+            <input type="text" id="ceo-prog-search" class="ceo-input" placeholder="Search activity..." oninput="window.ceoProgResetAndRender()">
           </div>
-          <div class="ceo-progress-filter-group">
-            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">Date</label>
-            <input type="date" id="ceo-prog-date-filter" onchange="window.ceoProgResetAndRender()">
+          <div class="ceo-field ceo-progress-filter-group">
+            <label class="ceo-field-label" for="ceo-prog-date-filter">Date</label>
+            <input type="date" id="ceo-prog-date-filter" class="ceo-input" onchange="window.ceoProgResetAndRender()">
           </div>
-          <div class="ceo-progress-filter-group">
-            <label style="font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:block;">&nbsp;</label>
-            <button class="btn btn-gold" onclick="window.refreshCeoProgressTracker()" style="width:100%;padding:10px 16px;">Refresh</button>
+          <div class="ceo-field ceo-field-action ceo-progress-filter-group">
+            <button type="button" class="btn btn-gold ceo-input-btn" onclick="window.refreshCeoProgressTracker()">↻ Refresh</button>
           </div>
         </div>
 
@@ -882,62 +883,62 @@
         <!-- Progress List -->
         <div class="ceo-progress-list-wrap">
           <div id="ceo-progress-list" class="ceo-progress-list">
-            <div style="text-align:center; padding:60px 20px; color:var(--ivory-dim); font-size:14px;">
-              <div style="font-size:32px; margin-bottom:12px;">📭</div>
-              <div style="font-weight:600; color:#e2e8f0;">No recent activity</div>
-              <div style="font-size:12px; color:#94a3b8; margin-top:6px;">Activity will appear here when students, coaches, fees or other records change.</div>
+            <div class="ceo-progress-empty">
+              <div>📭</div>
+              <div>No recent activity</div>
+              <div>Activity will appear here when students, coaches, fees or other records change.</div>
             </div>
+          </div>
         </div>
 
         <!-- Pagination -->
         <div class="ceo-progress-pagination" id="ceo-prog-pagination" style="display:none;">
-          <div style="display:flex;gap:10px;align-items:center;">
-            <label style="font-size:11px;color:#94a3b8;">Rows per page:</label>
-            <select id="ceo-prog-page-size" onchange="window.ceoProgPage=1;window.renderCeoProgressTracker()" style="padding:8px 12px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:8px; font-size:12px;">
+          <div class="ceo-pagination-size">
+            <label for="ceo-prog-page-size">Rows per page:</label>
+            <select id="ceo-prog-page-size" class="ceo-input" onchange="window.ceoProgPage=1;window.renderCeoProgressTracker()">
               <option value="20">20</option>
               <option value="50">50</option>
               <option value="100">100</option>
             </select>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn btn-outline" onclick="window.ceoProgPage--;window.renderCeoProgressTracker();" id="ceo-prog-prev-btn" style="padding:6px 14px;font-size:12px;" disabled>← Prev</button>
-            <span id="ceo-prog-page-info" style="font-size:12px;color:#94a3b8;font-variant-numeric:tabular-nums;">Page 1 of 1</span>
-            <button class="btn btn-outline" onclick="window.ceoProgPage++;window.renderCeoProgressTracker();" id="ceo-prog-next-btn" style="padding:6px 14px;font-size:12px;">Next →</button>
+          <div class="ceo-pagination-nav">
+            <button type="button" class="btn btn-outline" onclick="window.ceoProgPage--;window.renderCeoProgressTracker();" id="ceo-prog-prev-btn" disabled>← Prev</button>
+            <span id="ceo-prog-page-info" class="ceo-pagination-info">Page 1 of 1</span>
+            <button type="button" class="btn btn-outline" onclick="window.ceoProgPage++;window.renderCeoProgressTracker();" id="ceo-prog-next-btn">Next →</button>
           </div>
         </div>
-     </div>
-   </div>
- </div>
+      </div>
+    </div>
 
     <!-- CEO Centers Management -->
     <div id="page-ceo-centers" class="page admin-only ceo-only">
-      <div class="ceo-centers-page">
+      <div class="ceo-centers-page ceo-page">
         <!-- Page Header -->
-        <div class="ceo-centers-header">
-          <div class="ceo-centers-header-left">
-            <div class="ceo-centers-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
-            <div class="ceo-centers-title">
-              <div style="font-family:var(--font-head);font-weight:800;font-size:22px;color:var(--gold);letter-spacing:-0.5px;">Center Management</div>
-              <div style="font-size:12px;color:#94a3b8;">Manage coaching centers - Create, edit, and assign centers to students and coaches</div>
+        <div class="ceo-page-header ceo-centers-header">
+          <div class="ceo-page-head-left ceo-centers-header-left">
+            <button type="button" class="ceo-back-btn ceo-centers-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading ceo-centers-title">
+              <h1 class="ceo-page-title">Center Management</h1>
+              <p class="ceo-page-sub">Manage coaching centers — create, edit, and assign centers to students and coaches</p>
             </div>
           </div>
-          <div class="ceo-centers-header-right">
-            <button class="btn btn-gold" onclick="openCenterModal()" style="display:flex;align-items:center;gap:8px;padding:10px 16px;font-weight:700;">
+          <div class="ceo-page-head-right ceo-centers-header-right">
+            <button type="button" class="btn btn-gold ceo-control-btn" onclick="openCenterModal()">
               <span>➕</span> Add Center
             </button>
           </div>
         </div>
 
         <!-- Centers Grid -->
-        <div class="ceo-centers-grid" id="ceo-centers-grid">
+        <div class="ceo-entity-grid ceo-centers-grid" id="ceo-centers-grid">
           <!-- Centers populated by JS -->
         </div>
 
         <!-- Empty State -->
-        <div class="ceo-centers-empty" id="ceo-centers-empty" style="display:none;text-align:center;padding:60px 20px;color:var(--ivory-dim);">
-          <div style="font-size:48px;margin-bottom:16px;">🏫</div>
-          <div style="font-weight:600;color:#e2e8f0;font-size:16px;">No centers found</div>
-          <div style="font-size:12px;color:#94a3b8;margin-top:6px;">Click "Add Center" to create your first coaching center</div>
+        <div class="ceo-empty-state ceo-centers-empty" id="ceo-centers-empty" style="display:none;">
+          <div class="ceo-empty-icon">🏫</div>
+          <div class="ceo-empty-title">No centers found</div>
+          <div class="ceo-empty-sub">Click "Add Center" to create your first coaching center</div>
         </div>
       </div>
     </div>
@@ -1006,25 +1007,25 @@
 
     <!-- CEO Performance Center (Coach, Student & Center-wise Performance) -->
     <div id="page-ceo-performance" class="page admin-only ceo-only">
-      <div class="ceo-perf-page">
-        <div class="ceo-perf-header">
-          <div class="ceo-perf-header-left">
-            <div class="ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
-            <div>
-              <div class="ceo-perf-title">Performance Center</div>
-              <div class="ceo-perf-subtitle">Coach, student &amp; center-wise performance — attendance, homework and admin feedback</div>
+      <div class="ceo-perf-page ceo-page">
+        <div class="ceo-page-header ceo-perf-header">
+          <div class="ceo-page-head-left ceo-perf-header-left">
+            <button type="button" class="ceo-back-btn ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading">
+              <h1 class="ceo-page-title">Performance Center</h1>
+              <p class="ceo-page-sub">Coach, student &amp; center-wise performance — attendance, homework and admin feedback</p>
             </div>
           </div>
-          <div class="ceo-perf-controls">
-            <select id="perf-period" onchange="window.renderCeoPerformancePage()" title="Period">
+          <div class="ceo-page-head-right ceo-perf-controls">
+            <select id="perf-period" class="ceo-input" onchange="window.renderCeoPerformancePage()" title="Period" aria-label="Period">
               <option value="30">Last 30 Days</option>
               <option value="90" selected>Last 90 Days</option>
               <option value="all">All Time</option>
             </select>
-            <select id="perf-center" onchange="window.renderCeoPerformancePage()" title="Center filter">
+            <select id="perf-center" class="ceo-input" onchange="window.renderCeoPerformancePage()" title="Center filter" aria-label="Center filter">
               <option value="">All Centers</option>
             </select>
-            <button class="btn btn-gold" onclick="window.refreshCeoPerformancePage()" style="padding:10px 18px;">Refresh</button>
+            <button type="button" class="btn btn-gold ceo-control-btn" onclick="window.refreshCeoPerformancePage()">↻ Refresh</button>
           </div>
         </div>
 
@@ -1063,10 +1064,10 @@
           </div>
         </div>
 
-        <div class="ceo-perf-tabs" id="ceo-perf-tabs">
-          <button class="ceo-perf-tab active" data-tab="centers" onclick="window.switchCeoPerfTab('centers')">🏫 Center-wise</button>
-          <button class="ceo-perf-tab" data-tab="coaches" onclick="window.switchCeoPerfTab('coaches')">👨‍🏫 Coaches</button>
-          <button class="ceo-perf-tab" data-tab="students" onclick="window.switchCeoPerfTab('students')">👨‍🎓 Students</button>
+        <div class="ceo-tabs ceo-perf-tabs" id="ceo-perf-tabs" role="tablist" aria-label="Performance views">
+          <button type="button" class="ceo-tab ceo-perf-tab active" data-tab="centers" role="tab" aria-selected="true" onclick="window.switchCeoPerfTab('centers')">🏫 Center-wise</button>
+          <button type="button" class="ceo-tab ceo-perf-tab" data-tab="coaches" role="tab" aria-selected="false" onclick="window.switchCeoPerfTab('coaches')">👨‍🏫 Coaches</button>
+          <button type="button" class="ceo-tab ceo-perf-tab" data-tab="students" role="tab" aria-selected="false" onclick="window.switchCeoPerfTab('students')">👨‍🎓 Students</button>
         </div>
 
         <div id="ceo-perf-content" class="ceo-perf-content">
@@ -1107,40 +1108,40 @@
 
     <!-- CEO Staff & Departments -->
     <div id="page-ceo-staff" class="page admin-only ceo-only">
-      <div class="ceo-staff-page">
-        <div class="ceo-staff-header">
-          <div class="ceo-perf-header-left">
-            <div class="ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</div>
-            <div>
-              <div class="ceo-perf-title">Staff &amp; Departments</div>
-              <div class="ceo-perf-subtitle">Manage employees and departments — add or remove staff for Development, Social Media, Marketing and more</div>
+      <div class="ceo-staff-page ceo-page">
+        <div class="ceo-page-header ceo-staff-header">
+          <div class="ceo-page-head-left ceo-perf-header-left">
+            <button type="button" class="ceo-back-btn ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading">
+              <h1 class="ceo-page-title">Staff &amp; Departments</h1>
+              <p class="ceo-page-sub">Manage employees and departments — add or remove staff for Development, Social Media, Marketing and more</p>
             </div>
           </div>
-          <div class="ceo-staff-header-actions">
-            <button class="btn btn-outline-grey" onclick="window.openDepartmentModal()" style="padding:10px 16px;">＋ Department</button>
-            <button class="btn btn-gold" onclick="window.openStaffModal()" style="padding:10px 16px;">＋ Add Employee</button>
+          <div class="ceo-page-head-right ceo-staff-header-actions">
+            <button type="button" class="btn btn-outline ceo-control-btn" onclick="window.openDepartmentModal()">＋ Department</button>
+            <button type="button" class="btn btn-gold ceo-control-btn" onclick="window.openStaffModal()">＋ Add Employee</button>
           </div>
         </div>
 
         <div class="ceo-staff-section">
           <div class="ceo-staff-section-title">Departments <span class="ceo-count-pill" id="dept-count-badge">0</span></div>
-          <div class="ceo-dept-grid" id="ceo-dept-grid"></div>
+          <div class="ceo-entity-grid ceo-dept-grid" id="ceo-dept-grid"></div>
         </div>
 
         <div class="ceo-staff-section">
           <div class="ceo-staff-section-title-row">
             <div class="ceo-staff-section-title">Employees <span class="ceo-count-pill" id="staff-count-badge">0</span></div>
-            <div class="ceo-staff-filters">
-              <select id="staff-dept-filter" onchange="window.renderCeoStaffTable()">
+            <div class="ceo-toolbar ceo-toolbar-inline ceo-staff-filters">
+              <select id="staff-dept-filter" class="ceo-input" onchange="window.renderCeoStaffTable()" aria-label="Filter by department">
                 <option value="">All Departments</option>
               </select>
-              <select id="staff-status-filter" onchange="window.renderCeoStaffTable()">
+              <select id="staff-status-filter" class="ceo-input" onchange="window.renderCeoStaffTable()" aria-label="Filter by status">
                 <option value="">All Status</option>
                 <option value="active">Active</option>
                 <option value="on_leave">On Leave</option>
                 <option value="inactive">Inactive</option>
               </select>
-              <input type="text" id="staff-search" placeholder="Search name, emp ID, role..." oninput="window.renderCeoStaffTable()">
+              <input type="text" id="staff-search" class="ceo-input" placeholder="Search name, emp ID, role..." oninput="window.renderCeoStaffTable()" aria-label="Search employees">
             </div>
           </div>
           <div class="ceo-staff-table-wrap">
@@ -1588,7 +1589,7 @@
              <!-- Stats populated by JS -->
            </div>
            
-           <div style="display:flex;gap:12px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap">
+           <div class="att-actions" style="display:flex;gap:12px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap">
 <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn btn-outline-grey" onclick="markAllPresent()">✅ Mark All Present</button>
                 <button class="btn btn-outline-grey" onclick="markAllAbsent()">❌ Mark All Absent</button>
@@ -3571,7 +3572,7 @@
 
     <!-- Student Schedule Manager -->
       <div id="page-schedules" class="page admin-only">
-      <div style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0.02) 100%); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 28px; margin-bottom: 24px; position: relative; overflow: hidden; box-shadow: var(--shadow);">
+      <div class="sch-hero" style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0.02) 100%); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 28px; margin-bottom: 24px; position: relative; overflow: hidden; box-shadow: var(--shadow);">
         <div style="position: absolute; top: -20px; right: -20px; font-size: 120px; opacity: 0.04; pointer-events: none; font-family: sans-serif;">🗓️</div>
         <h2 style="color:var(--gold); margin-bottom: 8px; font-family:var(--font-head); font-size: 26px; display: flex; align-items: center; gap: 10px;">
           <span>🗓️</span> Student Schedule Manager
@@ -5798,7 +5799,7 @@
       <script src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
       <script src="/lms/js/access.js?v=1.9&t=20260730b"></script>
       <script src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
-      <script src="/lms/scripts.js?v=20261219a" charset="utf-8"></script>
+      <script src="/lms/scripts.js?v=20261220a" charset="utf-8"></script>
       <script src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
       <script src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
       <script src="/lms/js/expenditures.js?v=1.1&t=20260601d" charset="utf-8"></script>
