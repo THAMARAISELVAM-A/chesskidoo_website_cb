@@ -16221,6 +16221,8 @@ let homeworkLoadPromise = null;
 
       "ceo-centers",
 
+      "ceo-staff",
+
     ];
 
     const coachAccessiblePages = ["coach-dash", "coach-students", "coach-batches", "coach-schedule", "coach-events", "coach-attendance", "coach-homework", "coach-studypgn", "studypgn", "productivity"];
@@ -16299,7 +16301,13 @@ let homeworkLoadPromise = null;
 
     }
 
-    const navEl = $("nav-" + p);
+    let navEl = $("nav-" + p);
+
+    if (p === "ceo-staff" && document.body.classList.contains("admin-mode") && !document.body.classList.contains("ceo-mode")) {
+
+      navEl = $("nav-admin-staff") || navEl;
+
+    }
 
     if (navEl) navEl.classList.add("active");
 
