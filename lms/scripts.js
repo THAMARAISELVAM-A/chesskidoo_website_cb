@@ -17220,11 +17220,17 @@ setTimeout(function () {
 
     // Try to save to Supabase
 
+    if (typeof window.ceoProgInvalidateCache === "function") window.ceoProgInvalidateCache();
+
     apiCall("/api/audit", {
 
       method: "POST",
 
       body: JSON.stringify(data),
+
+    }).then(function () {
+
+      if (typeof window.ceoProgInvalidateCache === "function") window.ceoProgInvalidateCache();
 
     }).catch(() => {});
 
@@ -43090,30 +43096,47 @@ function renderCeoDashboard() {
 }
 
 // ── CEO PROGRESS TRACKER ─────────────────────────────────────────
-// Renders recent activity from audit logs (students, coaches, payments,
-// attendance, batches, events) with type + date/time filtering.
+// Live academy activity from /api/audit?scope=progress&meta=1: server-filtered
+// rows plus one-roundtrip analytics (14-day trend, top contributors, top
+// actions, type chips). Falls back to the local audit mirror when the API is
+// unreachable so the tracker keeps working offline.
 
 const PROGRESS_TYPE_MAP = {
   students: "student",
   student: "student",
   coaches: "coach",
   coach: "coach",
+  coach_feedback: "coach",
   payments: "payment",
   payment: "payment",
   attendance: "attendance",
+  homework: "homework",
+  homework_assignments: "homework",
+  homework_submissions: "homework",
   batches: "batch",
   batch: "batch",
   events: "event",
   event: "event",
+  centers: "center",
+  center: "center",
+  staff: "staff",
+  departments: "staff",
+  department: "staff",
 };
+
+const PROGRESS_PAYMENT_ACTIONS = ["payment_paid", "payment_unpaid", "skip_month", "unskip_month", "inform_parent"];
 
 const PROGRESS_TYPE_LABELS = {
   student: "Student",
   coach: "Coach",
   payment: "Payment / Fee",
   attendance: "Attendance",
+  homework: "Homework",
   batch: "Batch",
   event: "Event",
+  center: "Center",
+  staff: "Staff / Dept",
+  activity: "Activity",
 };
 
 const PROGRESS_TYPE_ICONS = {
@@ -43121,12 +43144,71 @@ const PROGRESS_TYPE_ICONS = {
   coach: "👨‍🏫",
   payment: "💰",
   attendance: "📋",
+  homework: "📚",
   batch: "👥",
   event: "🏆",
+  center: "🏫",
+  staff: "🧑‍💼",
+  activity: "📝",
 };
+
+const PROGRESS_ACTION_LABELS = {
+  inform_parent: "Fee reminder",
+  payment_paid: "Payment paid",
+  payment_unpaid: "Payment unpaid",
+  skip_month: "Month skipped",
+  unskip_month: "Skip removed",
+  create: "Created",
+  insert: "Created",
+  update: "Updated",
+  delete: "Removed",
+  remove: "Removed",
+  deleted: "Removed",
+  archive: "Archived",
+  archived: "Archived",
+  login_success: "Signed in",
+  login_failed: "Sign-in failed",
+};
+
+const PROGRESS_TYPE_ORDER = ["student", "coach", "payment", "attendance", "homework", "batch", "event", "center", "staff", "activity"];
+const PROGRESS_CACHE_TTL = 45000;
+const PROGRESS_AUTO_REFRESH_MS = 60000;
 
 window.ceoProgPage = 1;
 window.ceoProgPageSize = 20;
+
+const _ceoProgState = {
+  data: null,
+  dataKey: "",
+  loading: false,
+  error: null,
+  fallback: false,
+  notice: null,
+  seq: 0,
+  cache: new Map(),
+  searchTimer: null,
+  autoTimer: null,
+  lastFetchAt: 0,
+};
+window._ceoProgState = _ceoProgState;
+
+function ceoProgEsc(value) {
+  return escapeHtml(value === null || value === undefined ? "" : String(value))
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function ceoProgTypeOf(row) {
+  if (!row) return "activity";
+  const explicit = String(row.activity_type || "").toLowerCase();
+  if (explicit && explicit !== "activity" && PROGRESS_TYPE_LABELS[explicit]) return explicit;
+  const table = String(row.table_name || row.table || "").toLowerCase();
+  const action = String(row.action || "").toLowerCase();
+  if (table === "students" || table === "student") {
+    return PROGRESS_PAYMENT_ACTIONS.indexOf(action) !== -1 ? "payment" : "student";
+  }
+  return PROGRESS_TYPE_MAP[table] || (explicit === "activity" ? "activity" : "activity");
+}
 
 function ceoProgRelativeTime(ts) {
   if (!ts) return "";
@@ -43148,32 +43230,255 @@ function ceoProgRelativeTime(ts) {
   return years + (years === 1 ? " year ago" : " years ago");
 }
 
-function ceoProgGroupLabel(ts) {
-  if (!ts) return "";
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return "";
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const dayDiff = Math.floor((startOfToday - startOfDay(d)) / 86400000);
-  if (dayDiff === 0) return "Today";
-  if (dayDiff === 1) return "Yesterday";
-  if (dayDiff > 1 && dayDiff < 7) return d.toLocaleDateString("en-IN", { weekday: "long" });
-  if (dayDiff > 7 && dayDiff < 30) return "This week";
-  if (dayDiff > 30 && dayDiff < 365) return "This month";
-  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+function ceoProgMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "";
+  try {
+    return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  } catch (_) {
+    return "₹" + String(n);
+  }
 }
 
-function renderCeoProgressTracker() {
-  const listEl = $("ceo-progress-list");
-  const paginationEl = $("ceo-prog-pagination");
-  const summaryEl = $("ceo-prog-summary");
-  if (!listEl) return;
+function ceoProgParseValue(v) {
+  if (!v) return null;
+  if (typeof v === "object") return v;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+      try { return JSON.parse(t); } catch (_) { return null; }
+    }
+  }
+  return null;
+}
 
-  const typeFilter = $("ceo-prog-type-filter") ? $("ceo-prog-type-filter").value : "all";
-  const dateFilter = $("ceo-prog-date-filter") ? $("ceo-prog-date-filter").value : "";
-  const searchTerm = ($("ceo-prog-search") ? $("ceo-prog-search").value : "").trim().toLowerCase();
+function ceoProgCleanText(v, max) {
+  if (v === null || v === undefined) return "";
+  let s = typeof v === "string" ? v : (typeof v === "object" ? "" : String(v));
+  s = s.replace(/\s+/g, " ").trim();
+  if (max && s.length > max) s = s.slice(0, max - 1).trimEnd() + "…";
+  return s;
+}
 
+function ceoProgMonthLabel(raw) {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const s = String(raw).trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?(?:[T\s].*)?$/);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, 1);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  }
+  m = s.match(/^(\d{1,2})[\/-](\d{4})$/);
+  if (m) {
+    const d = new Date(Number(m[2]), Number(m[1]) - 1, 1);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  }
+  return s;
+}
+
+function ceoProgChannelLabel(raw) {
+  const s = ceoProgCleanText(raw, 24);
+  if (!s) return "";
+  const key = s.toLowerCase();
+  const map = { whatsapp: "WhatsApp", sms: "SMS", email: "Email", call: "Call", phone: "Phone", app: "App", portal: "Portal" };
+  return map[key] || (s.charAt(0).toUpperCase() + s.slice(1));
+}
+
+function ceoProgDateLabel(raw) {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const s = String(raw).trim();
+  if (!s) return "";
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + "T00:00:00" : s);
+  if (isNaN(d.getTime())) return ceoProgCleanText(s, 28);
+  try {
+    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  } catch (_) {
+    return s;
+  }
+}
+
+function ceoProgActionLabel(action) {
+  const raw = String(action || "").trim();
+  if (!raw) return "Updated";
+  const key = raw.toLowerCase();
+  if (PROGRESS_ACTION_LABELS[key]) return PROGRESS_ACTION_LABELS[key];
+  const cleaned = raw.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function ceoProgChangedFields(oldVal, newVal) {
+  const out = [];
+  const o = oldVal && typeof oldVal === "object" && !Array.isArray(oldVal) ? oldVal : {};
+  const n = newVal && typeof newVal === "object" && !Array.isArray(newVal) ? newVal : {};
+  const skip = { updated_at: 1, created_at: 1, updatedat: 1, createdat: 1, timestamp: 1 };
+  const fmt = (v) => {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "object") {
+      try {
+        const compact = JSON.stringify(v);
+        return compact.length > 28 ? compact.slice(0, 27) + "…" : compact;
+      } catch (_) { return "…"; }
+    }
+    const s = String(v).replace(/\s+/g, " ").trim();
+    const empty = !s || s === "null" || s === "undefined";
+    return empty ? "—" : (s.length > 28 ? s.slice(0, 27) + "…" : s);
+  };
+  const isPair = (v) => v && typeof v === "object" && !Array.isArray(v)
+    && Object.keys(v).length > 0
+    && Object.keys(v).every((k) => k === "old" || k === "new")
+    && (Object.prototype.hasOwnProperty.call(v, "old") || Object.prototype.hasOwnProperty.call(v, "new"));
+  const seen = {};
+  // Explicit { old, new } envelopes (student field edits)
+  Object.keys(o).forEach((k) => {
+    if (skip[String(k).toLowerCase()] || !isPair(o[k])) return;
+    seen[k] = true;
+    const prev = o[k].old;
+    const next = Object.prototype.hasOwnProperty.call(o[k], "new")
+      ? o[k].new
+      : (Object.prototype.hasOwnProperty.call(n, k) ? n[k] : undefined);
+    if (JSON.stringify(prev) !== JSON.stringify(next)) out.push(k + ": " + fmt(prev) + " → " + fmt(next));
+  });
+  // Snapshot diffs (new_value vs old_value)
+  Object.keys(n).forEach((k) => {
+    if (seen[k] || skip[String(k).toLowerCase()]) return;
+    const next = n[k];
+    if (isPair(next)) {
+      if (JSON.stringify(next.old) !== JSON.stringify(next.new)) out.push(k + ": " + fmt(next.old) + " → " + fmt(next.new));
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(o, k)) return;
+    if (isPair(o[k])) return;
+    if (JSON.stringify(o[k]) === JSON.stringify(next)) return;
+    out.push(k + ": " + fmt(o[k]) + " → " + fmt(next));
+  });
+  return out;
+}
+
+function ceoProgDescribe(row) {
+  const type = ceoProgTypeOf(row);
+  const label = PROGRESS_TYPE_LABELS[type] || "Activity";
+  const actionRaw = String(row.action || "").trim();
+  const action = actionRaw.toLowerCase();
+  const nvRaw = ceoProgParseValue(row.new_value);
+  const ovRaw = ceoProgParseValue(row.old_value);
+  const nv = nvRaw && typeof nvRaw === "object" && !Array.isArray(nvRaw) ? nvRaw : {};
+  const ov = ovRaw && typeof ovRaw === "object" && !Array.isArray(ovRaw) ? ovRaw : {};
+  const primaryName = ceoProgCleanText(
+    nv.name || nv.full_name || nv.title || nv.student || ov.name || ov.full_name || ov.title || ov.student || "",
+    60
+  );
+  const context = [];
+  let main = "";
+
+  if (action === "inform_parent") {
+    const amt = ceoProgMoney(nv.amount);
+    main = amt ? `Fee reminder sent · ${amt}` : "Fee reminder sent";
+    const student = ceoProgCleanText(nv.student || "", 60);
+    if (student) context.push(student);
+    const via = ceoProgChannelLabel(nv.channel || nv.method || "");
+    if (via) context.push("via " + via);
+  } else if (action === "payment_paid" || action === "payment_unpaid") {
+    const amt = ceoProgMoney(nv.amount);
+    if (action === "payment_paid") main = amt ? `Payment received · ${amt}` : "Payment received";
+    else main = amt ? `Payment marked unpaid · ${amt}` : "Payment marked unpaid";
+    const month = ceoProgMonthLabel(nv.month || ov.month || nv.payment_month || nv.payment_date);
+    if (month) context.push(month);
+    const student = ceoProgCleanText(nv.student || nv.name || "", 60);
+    if (student) context.push(student);
+  } else if (action === "skip_month" || action === "unskip_month") {
+    const month = ceoProgMonthLabel(nv.month || ov.month);
+    main = (action === "skip_month" ? "Month skipped" : "Month skip removed") + (month ? " · " + month : "");
+    if (primaryName) context.push(primaryName);
+  } else if (action === "create" || action === "insert" || action === "add") {
+    if (type === "batch") {
+      main = primaryName ? `Batch created · ${primaryName}` : "Batch created";
+      if (nv.time_slot) context.push(ceoProgCleanText(nv.time_slot, 32));
+      if (nv.days) context.push(ceoProgCleanText(nv.days, 32));
+      if (nv.student_count !== undefined && nv.student_count !== null) context.push(`${nv.student_count} students`);
+    } else if (type === "event") {
+      main = primaryName ? `Event created · ${primaryName}` : "Event created";
+      const when = ceoProgDateLabel(nv.event_date);
+      if (when) context.push(when);
+    } else if (type === "student") {
+      main = primaryName ? `Student added · ${primaryName}` : "Student added";
+    } else if (type === "coach") {
+      main = primaryName ? `Coach added · ${primaryName}` : "Coach added";
+    } else if (type === "center") {
+      main = primaryName ? `Center created · ${primaryName}` : "Center created";
+    } else if (type === "staff") {
+      main = primaryName ? `Staff member added · ${primaryName}` : "Staff member added";
+    } else if (type === "payment") {
+      main = primaryName ? `Payment logged · ${primaryName}` : "Payment logged";
+      const amt = ceoProgMoney(nv.amount);
+      if (amt) context.push(amt);
+    } else if (type === "homework") {
+      main = primaryName ? `Homework added · ${primaryName}` : "Homework added";
+    } else {
+      main = `${label} added`;
+    }
+  } else if (action === "update" || action === "edit" || action === "modify" || action === "") {
+    const noun = type === "staff" ? "Staff member" : label;
+    main = primaryName ? `${noun} updated · ${primaryName}` : `${noun} updated`;
+    const changes = ceoProgChangedFields(ovRaw, nvRaw);
+    if (changes.length) {
+      context.push(changes.slice(0, 2).join("; ") + (changes.length > 2 ? ` +${changes.length - 2} more` : ""));
+    } else if (type === "batch") {
+      if (nv.time_slot) context.push(ceoProgCleanText(nv.time_slot, 32));
+      if (nv.days) context.push(ceoProgCleanText(nv.days, 32));
+      if (nv.student_count !== undefined && nv.student_count !== null) context.push(`${nv.student_count} students`);
+    } else if (type === "event") {
+      const when = ceoProgDateLabel(nv.event_date);
+      if (when) context.push(when);
+      const fee = ceoProgMoney(nv.fee);
+      if (fee && Number(nv.fee) > 0) context.push("Fee " + fee);
+    }
+  } else if (action === "delete" || action === "remove" || action === "deleted") {
+    const noun = type === "staff" ? "Staff member" : label;
+    main = primaryName ? `${noun} removed · ${primaryName}` : `${noun} removed`;
+  } else if (action === "archive" || action === "archived") {
+    main = primaryName ? `${label} archived · ${primaryName}` : `${label} archived`;
+    const archiveKey = ceoProgCleanText(nv.archiveKey || ov.archiveKey, 34);
+    if (archiveKey) context.push(archiveKey);
+  } else {
+    main = `${label} · ${ceoProgActionLabel(actionRaw)}`;
+    if (primaryName) context.push(primaryName);
+  }
+
+  return { main, context };
+}
+
+function ceoProgGetFilters() {
+  const typeEl = $("ceo-prog-type-filter");
+  const dateEl = $("ceo-prog-date-filter");
+  const searchEl = $("ceo-prog-search");
+  const sizeEl = $("ceo-prog-page-size");
+  let pageSize = Number(sizeEl ? sizeEl.value : window.ceoProgPageSize) || 20;
+  if ([20, 50, 100].indexOf(pageSize) === -1) pageSize = 20;
+  window.ceoProgPageSize = pageSize;
+  return {
+    type: typeEl && typeEl.value ? typeEl.value : "all",
+    date: dateEl && dateEl.value ? dateEl.value.slice(0, 10) : "",
+    q: searchEl ? searchEl.value.trim().slice(0, 120) : "",
+    limit: pageSize,
+  };
+}
+
+function ceoProgBuildUrl(filters, page) {
+  const params = [
+    "scope=progress",
+    "meta=1",
+    "limit=" + filters.limit,
+    "offset=" + ((page - 1) * filters.limit),
+  ];
+  if (filters.type && filters.type !== "all") params.push("types=" + encodeURIComponent(filters.type));
+  if (filters.q) params.push("q=" + encodeURIComponent(filters.q));
+  if (filters.date) params.push("date=" + encodeURIComponent(filters.date));
+  return "/api/audit?" + params.join("&");
+}
+
+function ceoProgBuildFallback(filters, page) {
   let logs = [];
   try {
     logs = JSON.parse(localStorage.getItem("audit_logs") || "[]");
@@ -43181,96 +43486,293 @@ function renderCeoProgressTracker() {
     logs = [];
   }
   if (!Array.isArray(logs)) logs = [];
+  const scoped = logs
+    .map((l) => ({
+      ...l,
+      table_name: l.table_name || l.table || "",
+      record_id: l.record_id || l.recordId || "",
+      user_name: l.user_name || l.user || "system",
+      user_role: l.user_role || "system",
+    }))
+    .filter((l) => {
+      const t = String(l.table_name || "").toLowerCase();
+      if (!t || t === "auth" || t === "monthly_reconciliations" || t === "achievements") return false;
+      return true;
+    })
+    .map((l) => ({ ...l, activity_type: ceoProgTypeOf(l) }))
+    .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
 
-  logs = logs.slice().sort((a, b) => {
-    const ta = new Date(a.timestamp || 0).getTime();
-    const tb = new Date(b.timestamp || 0).getTime();
-    return tb - ta;
+  const q = filters.q.toLowerCase();
+  const period = scoped.filter((l) => {
+    if (filters.date && String(l.timestamp || "").slice(0, 10) !== filters.date) return false;
+    if (!q) return true;
+    const hay = [
+      l.action, l.record_id, l.user_name, l.user_role, l.table_name,
+      JSON.stringify(l.new_value || ""), JSON.stringify(l.old_value || ""),
+    ].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
   });
+  const filtered = filters.type && filters.type !== "all"
+    ? period.filter((l) => l.activity_type === filters.type)
+    : period;
 
-  // Apply filters
-  logs = logs.filter((l) => {
-    const t = PROGRESS_TYPE_MAP[String(l.table_name || l.table || "").toLowerCase()];
-    if (typeFilter && typeFilter !== "all" && t !== typeFilter) return false;
-    if (dateFilter) return String(l.timestamp || "").slice(0, 10) === dateFilter.slice(0, 10);
-    return true;
-  });
+  const byType = {};
+  period.forEach((l) => { byType[l.activity_type] = (byType[l.activity_type] || 0) + 1; });
 
-  if (searchTerm) {
-    logs = logs.filter((l) => {
-      const haystack = String(
-        l.record_id || l.recordId || l.description || l.action || l.table_name || l.table || l.user_name || l.user || ""
-      ).toLowerCase();
-      return haystack.includes(searchTerm);
-    });
-  }
-
-  const total = logs.length;
-  const today = logs.filter((l) => {
-    const ts = l.timestamp || "";
-    if (!ts) return false;
+  const now = new Date();
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const dayKey = (ts) => {
     const d = new Date(ts);
-    const now = new Date();
-    return d.getFullYear() === now.getFullYear()
-      && d.getMonth() === now.getMonth()
-      && d.getDate() === now.getDate();
+    return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+  };
+  const dailyMap = {};
+  filtered.forEach((l) => {
+    const k = dayKey(l.timestamp);
+    if (k) dailyMap[k] = (dailyMap[k] || 0) + 1;
+  });
+  const daily = [];
+  for (let i = 13; i >= 0; i--) {
+    const k = new Date(todayStart - i * 86400000).toISOString().slice(0, 10);
+    daily.push({ date: k, count: dailyMap[k] || 0 });
+  }
+
+  const actionMap = {};
+  const userMap = {};
+  filtered.forEach((l) => {
+    const act = String(l.action || "update").trim() || "update";
+    const akey = l.activity_type + "\u0000" + act;
+    if (!actionMap[akey]) actionMap[akey] = { action: act, type: l.activity_type, count: 0 };
+    actionMap[akey].count++;
+    const uname = l.user_name || "system";
+    const urole = l.user_role || "system";
+    const ukey = uname + "\u0000" + urole;
+    if (!userMap[ukey]) userMap[ukey] = { name: uname, role: urole, count: 0 };
+    userMap[ukey].count++;
+  });
+  const topActions = Object.values(actionMap)
+    .sort((a, b) => b.count - a.count || a.action.localeCompare(b.action))
+    .slice(0, 6);
+  const topUsers = Object.values(userMap)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 5);
+  let busiest = null;
+  Object.keys(dailyMap).forEach((k) => {
+    if (!busiest || dailyMap[k] > busiest.count) busiest = { date: k, count: dailyMap[k] };
+  });
+
+  const total = filtered.length;
+  const offset = (page - 1) * filters.limit;
+  const rows = filtered.slice(offset, offset + filters.limit);
+  const timeOf = (l) => new Date(l.timestamp || 0).getTime();
+  const overallTotal = scoped.length;
+  const todayTotal = scoped.filter((l) => {
+    const t = timeOf(l);
+    return t >= todayStart && t < todayStart + 86400000;
   }).length;
+  const weekTotal = scoped.filter((l) => timeOf(l) >= todayStart - 6 * 86400000).length;
+  const monthTotal = scoped.filter((l) => timeOf(l) >= monthStart).length;
 
-  const totalEl = $("ceo-prog-total");
-  const todayEl = $("ceo-prog-today");
-  if (totalEl) totalEl.textContent = total;
-  if (todayEl) todayEl.textContent = today;
+  return {
+    data: rows,
+    rows,
+    total,
+    limit: filters.limit,
+    offset,
+    hasMore: offset + rows.length < total,
+    overallTotal,
+    todayTotal,
+    weekTotal,
+    monthTotal,
+    stats: {
+      filteredTotal: total,
+      allTimeTotal: overallTotal,
+      todayTotal,
+      weekTotal,
+      monthTotal,
+      byType,
+      byAction: topActions,
+      byUser: topUsers,
+      daily,
+      busiestDay: busiest,
+      partial: true,
+    },
+    generatedAt: new Date().toISOString(),
+    _fallback: true,
+  };
+}
 
-  // Summary by type
-  if (summaryEl) {
-    const counts = {};
-    logs.forEach((l) => {
-      const t = PROGRESS_TYPE_MAP[String(l.table_name || l.table || "").toLowerCase()] || "activity";
-      counts[t] = (counts[t] || 0) + 1;
-    });
-    summaryEl.innerHTML = Object.entries(PROGRESS_TYPE_LABELS)
-      .filter(([k]) => counts[k])
-      .map(([k, label]) => {
-        const count = counts[k];
-        return `<div class="ceo-progress-summary-chip">
-          <span class="ceo-chip-icon">${PROGRESS_TYPE_ICONS[k] || "📝"}</span>
-          <span>${label}</span>
-          <span class="ceo-chip-count">${count}</span>
+function ceoProgRenderLoading() {
+  const listEl = $("ceo-progress-list");
+  const statusEl = $("ceo-prog-status");
+  const paginationEl = $("ceo-prog-pagination");
+  if (listEl) listEl.innerHTML = '<div class="ceo-progress-loading"><span class="spinner"></span><span>Loading live activity…</span></div>';
+  if (statusEl) statusEl.innerHTML = '<span class="spinner" style="width:12px;height:12px;border-width:2px"></span><span>Loading live activity…</span>';
+  if (paginationEl) paginationEl.style.display = "none";
+  const noticeEl = $("ceo-prog-notice");
+  if (noticeEl) { noticeEl.style.display = "none"; noticeEl.innerHTML = ""; }
+}
+
+function ceoProgRenderSummary(data, filters) {
+  const el = $("ceo-prog-summary");
+  if (!el) return;
+  const byType = (data.stats && data.stats.byType) || {};
+  const entries = Object.keys(byType).filter((k) => k !== "auth" && Number(byType[k]) > 0);
+  if (!entries.length) {
+    el.innerHTML = '<div class="ceo-progress-summary-empty">No activity to summarize for these filters.</div>';
+    return;
+  }
+  entries.sort((a, b) => {
+    const ia = PROGRESS_TYPE_ORDER.indexOf(a);
+    const ib = PROGRESS_TYPE_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+  const sum = entries.reduce((acc, k) => acc + Number(byType[k] || 0), 0);
+  const chips = [];
+  chips.push(`<button type="button" class="ceo-progress-summary-chip${filters.type === "all" ? " active" : ""}" onclick="window.ceoProgToggleType('all')" aria-pressed="${filters.type === "all"}" title="Show all activity types">
+    <span class="ceo-chip-icon">📊</span><span>All</span><span class="ceo-chip-count">${sum.toLocaleString("en-IN")}</span>
+  </button>`);
+  entries.forEach((key) => {
+    const count = Number(byType[key] || 0);
+    const label = PROGRESS_TYPE_LABELS[key] || key;
+    const icon = PROGRESS_TYPE_ICONS[key] || "📝";
+    const active = filters.type === key;
+    chips.push(`<button type="button" class="ceo-progress-summary-chip${active ? " active" : ""}" onclick="window.ceoProgToggleType('${ceoProgEsc(key)}')" aria-pressed="${active}" title="Filter by ${ceoProgEsc(label)}">
+      <span class="ceo-chip-icon">${icon}</span><span>${ceoProgEsc(label)}</span><span class="ceo-chip-count">${count.toLocaleString("en-IN")}</span>
+    </button>`);
+  });
+  if (filters.type !== "all" && !Object.prototype.hasOwnProperty.call(byType, filters.type)) {
+    const label = PROGRESS_TYPE_LABELS[filters.type] || filters.type;
+    chips.push(`<button type="button" class="ceo-progress-summary-chip active" onclick="window.ceoProgToggleType('all')" aria-pressed="true" title="Clear type filter">
+      <span class="ceo-chip-icon">${PROGRESS_TYPE_ICONS[filters.type] || "📝"}</span><span>${ceoProgEsc(label)}</span><span class="ceo-chip-count">0</span>
+    </button>`);
+  }
+  el.innerHTML = chips.join("");
+}
+
+function ceoProgRenderAnalytics(data) {
+  const stats = data.stats || {};
+
+  // 14-day trend
+  const daily = Array.isArray(stats.daily) ? stats.daily.slice(-14) : [];
+  const chartEl = $("ceo-trend-chart");
+  const trendTotalEl = $("ceo-trend-total");
+  const trendSubEl = $("ceo-trend-sub");
+  let todayKey = "";
+  try { todayKey = new Date().toISOString().slice(0, 10); } catch (_) { todayKey = ""; }
+  const total14 = daily.reduce((acc, d) => acc + (Number(d.count) || 0), 0);
+  const maxDay = daily.reduce((m, d) => Math.max(m, Number(d.count) || 0), 0);
+  let peak = null;
+  daily.forEach((d) => {
+    const c = Number(d.count) || 0;
+    if (c > 0 && (!peak || c > peak.count)) peak = { date: d.date, count: c };
+  });
+  if (trendTotalEl) trendTotalEl.textContent = total14.toLocaleString("en-IN");
+  if (trendSubEl) {
+    let sub = "Last 14 days";
+    if (peak) {
+      const pd = ceoProgDateLabel(peak.date);
+      if (pd) sub = `Last 14 days · Peak ${pd} (${peak.count})`;
+    }
+    trendSubEl.textContent = sub;
+  }
+  if (chartEl) {
+    if (!daily.length) {
+      chartEl.innerHTML = '<div class="ceo-analytics-empty">No daily trend available.</div>';
+    } else {
+      chartEl.innerHTML = daily.map((d) => {
+        const count = Number(d.count) || 0;
+        const pct = maxDay > 0 ? Math.max(4, Math.round((count / maxDay) * 100)) : 4;
+        const isToday = !!todayKey && d.date === todayKey;
+        const parts = String(d.date || "").split("-");
+        const label = parts.length === 3 ? String(Number(parts[2])) : String(d.date || "");
+        const cls = "ceo-trend-bar" + (count === 0 ? " is-zero" : "") + (count > 0 && count === maxDay ? " is-max" : "");
+        const title = `${d.date}: ${count} event${count === 1 ? "" : "s"}`;
+        return `<div class="ceo-trend-col${isToday ? " is-today" : ""}" title="${ceoProgEsc(title)}">
+          <div class="ceo-trend-bar-wrap"><div class="${cls}" style="height:${pct}%"></div></div>
+          <div class="ceo-trend-label">${ceoProgEsc(label)}</div>
         </div>`;
-      }).join("") || '<div class="ceo-progress-summary-empty">No activity to summarize yet.</div>';
+      }).join("");
+    }
   }
 
-  // Reset page when filters/size change via re-render; clamp page
-  const pageSizeEl = $("ceo-prog-page-size");
-  const pageSize = pageSizeEl ? Number(pageSizeEl.value) : 20;
-  if (!Number.isFinite(pageSize) || pageSize < 1) pageSize = 20;
-  window.ceoProgPageSize = pageSize;
-
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  if (window.ceoProgPage > totalPages) window.ceoProgPage = totalPages;
-  if (window.ceoProgPage < 1) window.ceoProgPage = 1;
-  const startIdx = (window.ceoProgPage - 1) * pageSize;
-  const pageLogs = logs.slice(startIdx, startIdx + pageSize);
-
-  if (paginationEl) {
-    paginationEl.style.display = total > pageSize ? "flex" : "none";
-    const prevBtn = $("ceo-prog-prev-btn");
-    const nextBtn = $("ceo-prog-next-btn");
-    const pageInfo = $("ceo-prog-page-info");
-    if (prevBtn) prevBtn.disabled = window.ceoProgPage <= 1;
-    if (nextBtn) nextBtn.disabled = window.ceoProgPage >= totalPages;
-    if (pageInfo) pageInfo.textContent = `Page ${window.ceoProgPage} of ${totalPages}`;
+  // Top contributors
+  const contribEl = $("ceo-contributors");
+  const users = Array.isArray(stats.byUser) ? stats.byUser : [];
+  if (contribEl) {
+    if (!users.length) {
+      contribEl.innerHTML = '<div class="ceo-analytics-empty">No contributor data for these filters.</div>';
+    } else {
+      const maxU = Math.max.apply(null, users.map((u) => Number(u.count) || 0).concat([1]));
+      contribEl.innerHTML = users.map((u) => {
+        const name = String(u.name || "system");
+        const role = String(u.role || "system");
+        const count = Number(u.count) || 0;
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
+        const pct = Math.max(6, Math.round((count / maxU) * 100));
+        return `<div class="ceo-contributor" title="${ceoProgEsc(name + " · " + role + " · " + count + " actions")}">
+          <span class="ceo-contributor-avatar">${ceoProgEsc(initials)}</span>
+          <div class="ceo-contributor-main">
+            <div class="ceo-contributor-top">
+              <span class="ceo-contributor-name">${ceoProgEsc(name)}</span>
+              <span class="ceo-contributor-role">${ceoProgEsc(role)}</span>
+            </div>
+            <div class="ceo-contributor-track"><span class="ceo-contributor-fill" style="width:${pct}%"></span></div>
+          </div>
+          <span class="ceo-contributor-count">${count.toLocaleString("en-IN")}</span>
+        </div>`;
+      }).join("");
+    }
   }
 
-  if (logs.length === 0) {
-    if (paginationEl) paginationEl.style.display = "none";
-    listEl.innerHTML = `
-      <div class="ceo-progress-empty">
-        <div>📭</div>
-        <div>No activity found</div>
-        <div>${searchTerm || typeFilter !== "all" || dateFilter ? "Try adjusting your filters or search." : "Activity will appear here when students, coaches, fees or other records change."}</div>
-      </div>
-    `;
+  // Top actions
+  const actionsEl = $("ceo-top-actions");
+  const actions = Array.isArray(stats.byAction) ? stats.byAction : [];
+  if (actionsEl) {
+    if (!actions.length) {
+      actionsEl.innerHTML = '<div class="ceo-analytics-empty">No actions recorded for these filters.</div>';
+    } else {
+      actionsEl.innerHTML = actions.map((a) => {
+        const type = String(a.type || "activity");
+        const icon = PROGRESS_TYPE_ICONS[type] || "⚡";
+        const label = ceoProgActionLabel(a.action);
+        const count = Number(a.count) || 0;
+        return `<span class="ceo-action-chip" title="${ceoProgEsc((PROGRESS_TYPE_LABELS[type] || type) + " · " + label)}">
+          <span class="ceo-action-chip-icon">${icon}</span><span>${ceoProgEsc(label)}</span><span class="ceo-action-chip-count">${count.toLocaleString("en-IN")}</span>
+        </span>`;
+      }).join("");
+    }
+  }
+}
+
+function ceoProgRenderNotice(state) {
+  const el = $("ceo-prog-notice");
+  if (!el) return;
+  const notice = state.notice;
+  if (!notice || !notice.text) {
+    el.style.display = "none";
+    el.innerHTML = "";
+    el.className = "ceo-progress-notice";
+    return;
+  }
+  el.style.display = "flex";
+  el.className = "ceo-progress-notice" + (notice.kind === "error" ? " is-error" : "");
+  el.innerHTML = `<span>${ceoProgEsc(notice.text)}</span><button type="button" class="ceo-mini-btn" onclick="window.refreshCeoProgressTracker()">Retry</button>`;
+}
+
+function ceoProgRenderList(data, filters) {
+  const listEl = $("ceo-progress-list");
+  if (!listEl) return;
+  const rows = Array.isArray(data.data) ? data.data : [];
+  const startIdx = ((window.ceoProgPage || 1) - 1) * filters.limit;
+
+  if (!rows.length) {
+    const hasFilters = filters.type !== "all" || !!filters.q || !!filters.date;
+    listEl.innerHTML = `<div class="ceo-progress-empty">
+      <div>📭</div>
+      <div>No activity found</div>
+      <div>${hasFilters ? "Try adjusting your filters, search or date." : "Activity will appear here when students, coaches, fees, centers or other records change."}</div>
+    </div>`;
     return;
   }
 
@@ -43280,55 +43782,44 @@ function renderCeoProgressTracker() {
         <tr>
           <th style="width:48px">#</th>
           <th>Activity</th>
-          <th style="width:190px">Relative</th>
-          <th style="width:170px">Date Time</th>
+          <th style="width:150px">When</th>
+          <th style="width:150px">Date &amp; Time</th>
         </tr>
       </thead>
       <tbody>
-        ${pageLogs.map((l, i) => {
-          const rawType = String(l.table_name || l.table || "").toLowerCase();
-          const type = PROGRESS_TYPE_MAP[rawType] || "activity";
+        ${rows.map((row, i) => {
+          const type = ceoProgTypeOf(row);
           const label = PROGRESS_TYPE_LABELS[type] || "Activity";
           const icon = PROGRESS_TYPE_ICONS[type] || "📝";
-          const action = String(l.action || "updated").toLowerCase();
-          const recordId = l.record_id || l.recordId || "";
-          const user = l.user_name || l.user || "system";
-          const ts = l.timestamp || "";
+          const desc = ceoProgDescribe(row);
+          const ts = row.timestamp || "";
           const dt = ts ? new Date(ts) : null;
-          const dateStr = dt ? dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
-          const timeStr = dt ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
-
-          let detail = "";
-          if (action.includes("insert") || action.includes("create") || action.includes("add")) {
-            detail = `New ${label} added`;
-          } else if (action.includes("update") || action.includes("edit") || action.includes("modify")) {
-            detail = `${label} details updated`;
-          } else if (action.includes("delete") || action.includes("remove")) {
-            detail = `${label} removed`;
-          } else if (action.includes("pay") || action.includes("fee")) {
-            detail = `Fee payment recorded`;
-          } else {
-            detail = `${label} ${action}`;
-          }
-          if (recordId) detail += ` (ID: ${escapeHtml(recordId)})`;
-
-          const rowIdx = startIdx + i + 1;
+          const valid = dt && !isNaN(dt.getTime());
+          const dateStr = valid ? dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+          const timeStr = valid ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
+          const user = row.user_name || row.user || "system";
+          const role = row.user_role && row.user_role !== "system" ? row.user_role : "";
+          const recordId = row.record_id || row.recordId || "";
+          const metaBits = [];
+          (desc.context || []).forEach((c) => { if (c) metaBits.push(String(c)); });
+          metaBits.push("by " + user + (role ? " (" + role + ")" : ""));
+          if (recordId) metaBits.push("#" + String(recordId).slice(0, 8));
           return `
             <tr class="ceo-activity-row">
-              <td class="ceo-activity-index">${rowIdx}</td>
+              <td class="ceo-activity-index">${startIdx + i + 1}</td>
               <td>
                 <div class="ceo-activity-main">
                   <span class="ceo-activity-badge ceo-activity-type-${type}">
                     ${icon} ${label}
                   </span>
                   <span class="ceo-activity-detail">
-                    <strong>${escapeHtml(detail)}</strong>
-                    <span class="ceo-activity-meta">by ${escapeHtml(user)}</span>
+                    <strong>${ceoProgEsc(desc.main)}</strong>
+                    <span class="ceo-activity-meta">${metaBits.map(ceoProgEsc).join(" · ")}</span>
                   </span>
                 </div>
               </td>
-              <td class="ceo-activity-relative">${ceoProgRelativeTime(ts)}</td>
-              <td class="ceo-activity-datetime">${dateStr}<br>${timeStr}</td>
+              <td class="ceo-activity-relative">${ceoProgEsc(ceoProgRelativeTime(ts))}</td>
+              <td class="ceo-activity-datetime">${ceoProgEsc(dateStr)}<br>${ceoProgEsc(timeStr)}</td>
             </tr>
           `;
         }).join("")}
@@ -43337,16 +43828,333 @@ function renderCeoProgressTracker() {
   `;
 }
 
-window.renderCeoProgressTracker = renderCeoProgressTracker;
+function ceoProgRenderPagination(data, filters) {
+  const el = $("ceo-prog-pagination");
+  if (!el) return;
+  const total = Number(data.total) || 0;
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  if (window.ceoProgPage > totalPages) window.ceoProgPage = totalPages;
+  if (window.ceoProgPage < 1) window.ceoProgPage = 1;
+  el.style.display = total > filters.limit ? "flex" : "none";
+  const prevBtn = $("ceo-prog-prev-btn");
+  const nextBtn = $("ceo-prog-next-btn");
+  const pageInfo = $("ceo-prog-page-info");
+  if (prevBtn) prevBtn.disabled = window.ceoProgPage <= 1;
+  if (nextBtn) nextBtn.disabled = window.ceoProgPage >= totalPages;
+  if (pageInfo) pageInfo.textContent = `Page ${window.ceoProgPage} of ${totalPages}`;
+  const sizeSel = $("ceo-prog-page-size");
+  if (sizeSel && String(sizeSel.value) !== String(filters.limit)) sizeSel.value = String(filters.limit);
+}
+
+function ceoProgRenderStatus(data, filters) {
+  const el = $("ceo-prog-status");
+  if (!el) return;
+  const state = _ceoProgState;
+  const rows = Array.isArray(data.data) ? data.data : [];
+  const total = Number(data.total) || 0;
+  let offset = Number(data.offset);
+  if (!Number.isFinite(offset)) offset = ((window.ceoProgPage || 1) - 1) * filters.limit;
+  const from = total === 0 ? 0 : offset + 1;
+  const to = total === 0 ? 0 : offset + rows.length;
+  const parts = [];
+  if (total > 0) {
+    parts.push(`Showing <strong>${from.toLocaleString("en-IN")}–${to.toLocaleString("en-IN")}</strong> of <strong>${total.toLocaleString("en-IN")}</strong> events`);
+  } else {
+    parts.push("No events match these filters");
+  }
+  const active = [];
+  if (filters.type !== "all") active.push(PROGRESS_TYPE_LABELS[filters.type] || filters.type);
+  if (filters.q) active.push(`"${filters.q}"`);
+  if (filters.date) active.push(ceoProgDateLabel(filters.date));
+  if (active.length) parts.push("Filtered by " + active.map(ceoProgEsc).join(" · "));
+  if (data.generatedAt) {
+    const g = new Date(data.generatedAt);
+    if (!isNaN(g.getTime())) {
+      let t = "";
+      try { t = g.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }); } catch (_) { t = ""; }
+      if (t) parts.push(`Updated ${ceoProgEsc(t)}`);
+    }
+  }
+  if (state.fallback) parts.push("Offline mirror");
+  el.className = "ceo-progress-status" + (state.fallback ? " is-warn" : "");
+  el.innerHTML = `<span class="ceo-status-dot"></span><span>${parts.join(' <span class="ceo-status-sep">·</span> ')}</span>`;
+}
+
+function ceoProgRenderAll() {
+  const listEl = $("ceo-progress-list");
+  if (!listEl) return;
+  const state = _ceoProgState;
+  const data = state.data;
+  if (!data) {
+    if (state.loading) ceoProgRenderLoading();
+    return;
+  }
+  const filters = ceoProgGetFilters();
+  const fmt = (n) => (Number(n) || 0).toLocaleString("en-IN");
+  const totalEl = $("ceo-prog-total");
+  const monthEl = $("ceo-prog-month");
+  const todayEl = $("ceo-prog-today");
+  const stats = data.stats || {};
+  if (totalEl) totalEl.textContent = fmt(data.overallTotal || stats.allTimeTotal || data.total);
+  if (monthEl) monthEl.textContent = fmt(data.monthTotal || 0);
+  if (todayEl) todayEl.textContent = fmt(data.todayTotal || 0);
+
+  const typeEl = $("ceo-prog-type-filter");
+  if (typeEl && typeEl.value !== filters.type) {
+    const hasOption = Array.prototype.some.call(typeEl.options || [], (o) => o.value === filters.type);
+    if (hasOption) typeEl.value = filters.type;
+  }
+
+  ceoProgRenderSummary(data, filters);
+  ceoProgRenderAnalytics(data);
+  ceoProgRenderNotice(state);
+  ceoProgRenderList(data, filters);
+  ceoProgRenderPagination(data, filters);
+  ceoProgRenderStatus(data, filters);
+}
+
+async function ceoProgFetch(page, opts) {
+  opts = opts || {};
+  const state = _ceoProgState;
+  const filters = ceoProgGetFilters();
+  const url = ceoProgBuildUrl(filters, page);
+  const key = url;
+  const now = Date.now();
+  const seq = ++state.seq;
+
+  if (!opts.force) {
+    const cached = state.cache.get(key);
+    if (cached && now - cached.at < PROGRESS_CACHE_TTL) {
+      window.ceoProgPage = page;
+      state.data = cached.payload;
+      state.dataKey = key;
+      state.loading = false;
+      state.error = null;
+      state.fallback = !!cached.payload._fallback;
+      state.notice = state.fallback
+        ? { kind: "warn", text: "Live activity is temporarily unavailable — showing recent activity saved on this device." }
+        : null;
+      ceoProgRenderAll();
+      return cached.payload;
+    }
+  }
+
+  state.loading = true;
+  if (!opts.background) ceoProgRenderLoading();
+
+  let payload = null;
+  try {
+    const res = await apiCall(url, { silent: true });
+    if (res && res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json && (Array.isArray(json.data) || Array.isArray(json.rows))) {
+        payload = json;
+        if (!Array.isArray(payload.data)) payload.data = payload.rows || [];
+      }
+    }
+  } catch (_) {
+    payload = null;
+  }
+
+  if (seq !== state.seq) return null;
+  state.loading = false;
+  window.ceoProgPage = page;
+
+  if (payload) {
+    const rawTotal = Number(payload.total);
+    payload.total = Number.isFinite(rawTotal) ? rawTotal : payload.data.length;
+    payload.limit = Number(payload.limit) || filters.limit;
+    const rawOffset = Number(payload.offset);
+    payload.offset = Number.isFinite(rawOffset) ? rawOffset : ((page - 1) * filters.limit);
+    payload.overallTotal = Number(payload.overallTotal) || 0;
+    payload.todayTotal = Number(payload.todayTotal) || 0;
+    payload.weekTotal = Number(payload.weekTotal) || 0;
+    payload.monthTotal = Number(payload.monthTotal) || 0;
+    payload.stats = payload.stats && typeof payload.stats === "object" ? payload.stats : {};
+
+    const totalPages = Math.max(1, Math.ceil(payload.total / payload.limit));
+    if (page > totalPages && totalPages >= 1 && !opts._pageClamped) {
+      return ceoProgFetch(totalPages, { ...opts, force: true, _pageClamped: true });
+    }
+
+    state.data = payload;
+    state.dataKey = key;
+    state.error = null;
+    state.fallback = false;
+    state.notice = null;
+    state.lastFetchAt = Date.now();
+    state.cache.set(key, { at: Date.now(), payload });
+    if (state.cache.size > 24) {
+      const oldestKey = state.cache.keys().next().value;
+      state.cache.delete(oldestKey);
+    }
+    ceoProgRenderAll();
+    return payload;
+  }
+
+  // Live request failed: keep the last good data on silent background refresh.
+  if (opts.background && state.data && state.dataKey === key && !state.fallback) {
+    state.error = "refresh-failed";
+    state.notice = { kind: "warn", text: "Couldn't refresh live activity — showing the last loaded results." };
+    ceoProgRenderAll();
+    return state.data;
+  }
+
+  // Otherwise fall back to the local audit mirror for the current filters.
+  try {
+    const fb = ceoProgBuildFallback(filters, page);
+    state.data = fb;
+    state.dataKey = key;
+    state.error = "live-unavailable";
+    state.fallback = true;
+    state.notice = { kind: "warn", text: "Live activity is temporarily unavailable — showing recent activity saved on this device." };
+    ceoProgRenderAll();
+    return fb;
+  } catch (_) {
+    state.error = "failed";
+    state.fallback = false;
+    state.notice = { kind: "error", text: "Couldn't load activity. Check your connection and try again." };
+    if (!state.data || !state.dataKey) {
+      const listEl = $("ceo-progress-list");
+      if (listEl) {
+        listEl.innerHTML = `<div class="ceo-progress-empty">
+          <div>⚠️</div>
+          <div>Couldn't load activity</div>
+          <div>Check your connection and try again.</div>
+        </div>`;
+      }
+    }
+    ceoProgRenderNotice(state);
+    return null;
+  }
+}
+
+function ceoProgLoad(page, opts) {
+  page = Math.max(1, Number(page) || 1);
+  window.ceoProgPage = page;
+  return ceoProgFetch(page, opts);
+}
+
+window.renderCeoProgressTracker = function () {
+  const state = _ceoProgState;
+  if (state.data) {
+    ceoProgRenderAll();
+    return state.data;
+  }
+  return ceoProgLoad(window.ceoProgPage || 1);
+};
+
 window.ceoProgResetAndRender = function () {
+  if (_ceoProgState.searchTimer) {
+    clearTimeout(_ceoProgState.searchTimer);
+    _ceoProgState.searchTimer = null;
+  }
   window.ceoProgPage = 1;
-  renderCeoProgressTracker();
+  return ceoProgLoad(1);
 };
-window.refreshCeoProgressTracker = function () {
+
+window.refreshCeoProgressTracker = async function () {
+  if (_ceoProgState.searchTimer) {
+    clearTimeout(_ceoProgState.searchTimer);
+    _ceoProgState.searchTimer = null;
+  }
+  _ceoProgState.cache.clear();
+  const result = await ceoProgLoad(window.ceoProgPage || 1, { force: true });
+  if (result) {
+    if (result._fallback) {
+      if (window.toast) window.toast("Showing locally saved activity — live server unavailable", "info");
+    } else if (window.toast) {
+      window.toast("Progress tracker refreshed", "success");
+    }
+  } else if (window.toast) {
+    window.toast("Couldn't refresh progress tracker", "error");
+  }
+  return result;
+};
+
+window.ceoProgGoPage = function (delta) {
+  const state = _ceoProgState;
+  const total = state.data ? Number(state.data.total) || 0 : 0;
+  const pageSize = window.ceoProgPageSize || 20;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  let next = (window.ceoProgPage || 1) + (Number(delta) || 0);
+  if (next < 1) next = 1;
+  if (next > totalPages) next = totalPages;
+  if (next === (window.ceoProgPage || 1)) return;
+  return ceoProgLoad(next);
+};
+
+window.ceoProgSetPageSize = function (val) {
+  const n = Number(val) || 20;
+  window.ceoProgPageSize = [20, 50, 100].indexOf(n) !== -1 ? n : 20;
   window.ceoProgPage = 1;
-  renderCeoProgressTracker();
-  if (window.toast) window.toast("Progress tracker refreshed", "info");
+  return ceoProgLoad(1);
 };
+
+window.ceoProgOnSearchInput = function () {
+  const state = _ceoProgState;
+  if (state.searchTimer) clearTimeout(state.searchTimer);
+  state.searchTimer = setTimeout(() => {
+    state.searchTimer = null;
+    window.ceoProgPage = 1;
+    ceoProgLoad(1);
+  }, 320);
+};
+
+window.ceoProgOnSearchKey = function (ev) {
+  if (!ev) return;
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    if (_ceoProgState.searchTimer) {
+      clearTimeout(_ceoProgState.searchTimer);
+      _ceoProgState.searchTimer = null;
+    }
+    window.ceoProgPage = 1;
+    ceoProgLoad(1);
+  } else if (ev.key === "Escape") {
+    const el = $("ceo-prog-search");
+    if (el && el.value) {
+      el.value = "";
+      if (_ceoProgState.searchTimer) {
+        clearTimeout(_ceoProgState.searchTimer);
+        _ceoProgState.searchTimer = null;
+      }
+      window.ceoProgPage = 1;
+      ceoProgLoad(1);
+    }
+  }
+};
+
+window.ceoProgToggleType = function (type) {
+  const typeEl = $("ceo-prog-type-filter");
+  const current = typeEl ? typeEl.value : "all";
+  let next = type || "all";
+  if (next !== "all" && current === next) next = "all";
+  if (!PROGRESS_TYPE_LABELS[next]) next = "all";
+  if (typeEl) typeEl.value = next;
+  window.ceoProgPage = 1;
+  return ceoProgLoad(1);
+};
+
+window.ceoProgInvalidateCache = function () {
+  _ceoProgState.cache.clear();
+};
+
+// Silent background refresh while the tracker page is open and visible.
+function ceoProgAutoTick() {
+  const state = _ceoProgState;
+  const page = document.getElementById("page-ceo-progress");
+  if (!page || !page.classList.contains("active")) return;
+  if (document.hidden || state.loading) return;
+  const active = document.activeElement;
+  if (active && active.id === "ceo-prog-search") return;
+  if (!state.data) return;
+  ceoProgFetch(window.ceoProgPage || 1, { force: true, background: true });
+}
+
+if (!_ceoProgState.autoTimer && typeof window !== "undefined") {
+  _ceoProgState.autoTimer = setInterval(ceoProgAutoTick, PROGRESS_AUTO_REFRESH_MS);
+}
 
 function drawCircularProgress(canvasId, percent, color) {
   const canvas = $(canvasId);

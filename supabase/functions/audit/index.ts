@@ -6,8 +6,8 @@ const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('VIT
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-portal-token, x-portal-role, x-portal-student-id'
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-portal-role, x-portal-token, x-portal-student-id'
 };
 
 // Tables that belong in the CEO Progress Tracker feed. `auth` login noise,
@@ -19,6 +19,9 @@ const TRACKER_TABLES = [
   'batches',
   'events',
   'attendance',
+  'homework',
+  'homework_assignments',
+  'homework_submissions',
   'payments',
   'centers',
   'departments',
@@ -27,7 +30,7 @@ const TRACKER_TABLES = [
 
 const PAYMENT_ACTIONS = ['payment_paid', 'payment_unpaid', 'skip_month', 'unskip_month', 'INFORM_PARENT'];
 
-// Logical activity type -> PostgREST filter branches.
+// Logical activity type -> PostgREST filter branches (fallback path only).
 const TYPE_CONDITIONS: Record<string, string[]> = {
   student: [
     'and(table_name.eq.students,action.not.in.(payment_paid,payment_unpaid,skip_month,unskip_month,INFORM_PARENT))'
@@ -39,6 +42,7 @@ const TYPE_CONDITIONS: Record<string, string[]> = {
     `and(table_name.eq.students,action.in.(${PAYMENT_ACTIONS.join(',')}))`
   ],
   attendance: ['table_name.eq.attendance'],
+  homework: ['table_name.eq.homework', 'table_name.eq.homework_assignments', 'table_name.eq.homework_submissions'],
   batch: ['table_name.eq.batches', 'table_name.eq.batch'],
   event: ['table_name.eq.events', 'table_name.eq.event'],
   center: ['table_name.eq.centers', 'table_name.eq.center'],
@@ -157,6 +161,7 @@ Deno.serve(async (req) => {
       const typesParam = url.searchParams.get('types') || url.searchParams.get('type') || '';
       const actionsParam = url.searchParams.get('action') || url.searchParams.get('actions') || '';
       const tableParam = url.searchParams.get('table_name') || url.searchParams.get('table') || '';
+      const qRaw = (url.searchParams.get('q') || url.searchParams.get('search') || '').trim().slice(0, 120);
 
       const types = typesParam
         .split(',')
@@ -187,6 +192,60 @@ Deno.serve(async (req) => {
         }
       }
 
+      // ── Progress Tracker: single RPC returns the page + full analytics ──
+      if (meta && scope === 'progress' && !actions.length && !legacyTables.length) {
+        const { data: report, error: reportError } = await supabase.rpc('audit_progress_report', {
+          p_from: fromIso,
+          p_to: toIso,
+          p_types: types.length ? types : null,
+          p_q: qRaw || null,
+          p_limit: limit,
+          p_offset: offset
+        });
+
+        if (!reportError && report && typeof report === 'object' && !Array.isArray(report)) {
+          const stats = report as Record<string, unknown>;
+          const rows = (Array.isArray(stats.rows) ? stats.rows : []).map((row) =>
+            sanitizeRow(row as Record<string, unknown>)
+          );
+          const total = Number(stats.total) || 0;
+          const overallTotal = Number(stats.allTimeTotal) || 0;
+          const todayTotal = Number(stats.todayTotal) || 0;
+          const weekTotal = Number(stats.weekTotal) || 0;
+          const monthTotal = Number(stats.monthTotal) || 0;
+          const generatedAt = String(stats.generatedAt || new Date().toISOString());
+          return jsonResponse({
+            data: rows,
+            rows,
+            total,
+            limit,
+            offset,
+            hasMore: offset + rows.length < total,
+            scope: 'progress',
+            overallTotal,
+            todayTotal,
+            weekTotal,
+            monthTotal,
+            stats: {
+              filteredTotal: total,
+              allTimeTotal: overallTotal,
+              todayTotal,
+              weekTotal,
+              monthTotal,
+              byType: stats.byType && typeof stats.byType === 'object' ? stats.byType : {},
+              byAction: Array.isArray(stats.byAction) ? stats.byAction : [],
+              byUser: Array.isArray(stats.byUser) ? stats.byUser : [],
+              daily: Array.isArray(stats.daily) ? stats.daily : [],
+              busiestDay: stats.busiestDay && typeof stats.busiestDay === 'object' ? stats.busiestDay : null,
+              generatedAt
+            },
+            generatedAt
+          });
+        }
+        console.warn('[audit] audit_progress_report RPC unavailable, using fallback:', reportError?.message || 'empty');
+      }
+
+      // ── Generic / fallback path (PostgREST) ──
       let query = supabase
         .from('audit')
         .select(AUDIT_COLUMNS, { count: 'exact' });
@@ -216,6 +275,20 @@ Deno.serve(async (req) => {
       if (fromIso) query = query.gte('timestamp', fromIso);
       if (toIso) query = query.lt('timestamp', toIso);
 
+      if (qRaw) {
+        const safe = qRaw.replace(/[%_,()"\\*]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (safe) {
+          const pat = `%${safe}%`;
+          query = query.or([
+            `action.ilike.${pat}`,
+            `record_id.ilike.${pat}`,
+            `user_name.ilike.${pat}`,
+            `user_role.ilike.${pat}`,
+            `table_name.ilike.${pat}`
+          ].join(','));
+        }
+      }
+
       const { data, error, count } = await query
         .order('timestamp', { ascending: false })
         .order('id', { ascending: false })
@@ -233,6 +306,8 @@ Deno.serve(async (req) => {
 
       const todayStart = parseIso(url.searchParams.get('todayStart')) || utcDayStart().toISOString();
       const todayEnd = parseIso(url.searchParams.get('todayEnd')) || utcDayStart(24 * 60 * 60 * 1000).toISOString();
+      const weekStartParam = parseIso(url.searchParams.get('weekStart'));
+      const weekStart = weekStartParam || new Date(utcDayStart().getTime() - 6 * 24 * 60 * 60 * 1000).toISOString();
       const monthStart = parseIso(url.searchParams.get('monthStart')) || (() => {
         const now = new Date();
         return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
@@ -254,9 +329,10 @@ Deno.serve(async (req) => {
         return c || 0;
       };
 
-      const [overallTotal, todayTotal, monthTotal] = await Promise.all([
+      const [overallTotal, todayTotal, weekTotal, monthTotal] = await Promise.all([
         countTracker(),
         countTracker(todayStart, todayEnd),
+        countTracker(weekStart),
         countTracker(monthStart, monthEnd)
       ]);
 
@@ -267,9 +343,24 @@ Deno.serve(async (req) => {
         limit,
         offset,
         hasMore: offset + rows.length < total,
+        scope: scope || 'all',
         overallTotal,
         todayTotal,
+        weekTotal,
         monthTotal,
+        stats: {
+          filteredTotal: total,
+          allTimeTotal: overallTotal,
+          todayTotal,
+          weekTotal,
+          monthTotal,
+          byType: null,
+          byAction: [],
+          byUser: [],
+          daily: [],
+          busiestDay: null,
+          partial: true
+        },
         generatedAt: new Date().toISOString()
       });
     }
