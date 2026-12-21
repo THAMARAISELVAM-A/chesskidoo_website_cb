@@ -38838,15 +38838,31 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
   function toggleTheme() {
 
-    const newTheme = document.body.dataset.theme === "dark" ? "light" : "dark";
-
+    // Default to dark when no theme has been saved yet, so the first click
+    // always switches to light instead of re-selecting the current theme.
+    const currentTheme = document.body.dataset.theme === "light" ? "light" : "dark";
+    const newTheme = currentTheme === "dark" ? "light" : "dark";
     document.body.dataset.theme = newTheme;
-
     localStorage.setItem("chesskidoo_theme", newTheme);
 
-    // Re-render dashboard if visible to update chart colors
+    // Keep Chart.js defaults in sync with the active theme.
+    if (window.Chart && window.Chart.defaults) {
+      const isLight = newTheme === "light";
+      window.Chart.defaults.color = isLight ? "#454545" : "#f0ede4";
+      window.Chart.defaults.borderColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
+    }
 
-    if ($("page-dash").classList.contains("active")) renderDash();
+    // Re-render visible charts so they pick up theme-aware colors.
+    const dashPage = $("page-dash");
+    if (dashPage && dashPage.classList.contains("active")) renderDash();
+    const ceoDash = $("page-ceo-dash");
+    if (ceoDash && ceoDash.classList.contains("active") && window._ceoDashboardLoaded && typeof window.renderCeoDashboard === "function") {
+      try { window.renderCeoDashboard(true); } catch (e) { console.error(e); }
+    }
+    const expPage = $("page-exp");
+    if (expPage && expPage.classList.contains("active") && typeof window.refreshExpChartsForTheme === "function") {
+      try { window.refreshExpChartsForTheme(); } catch (e) { console.error(e); }
+    }
 
   }
 
@@ -38856,7 +38872,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
   const savedTheme = localStorage.getItem("chesskidoo_theme");
 
-  if (savedTheme) document.body.dataset.theme = savedTheme;
+  document.body.dataset.theme = savedTheme === "light" ? "light" : "dark";
 
 
 
@@ -42821,7 +42837,7 @@ function getStudentLevelName(s) {
   return lvl || "Beginner";
 }
 
-function renderCeoDashboard() {
+function renderCeoDashboard(silent) {
   // Guard against duplicate/rapid re-renders (setPage is wrapped twice in coach.js)
   if (window._ceoRendering) return;
   window._ceoRendering = true;
@@ -42960,10 +42976,13 @@ function renderCeoDashboard() {
   setText("ceo-fee-overdue", overduePct + "%");
 
   // ── Charts ──
+  const isLightTheme = document.body.dataset.theme === "light";
+  const chartTextColor = isLightTheme ? "#475569" : "#94a3b8";
+  const chartGridColor = isLightTheme ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.05)";
   const chartCfg = {
     responsive: true,
     maintainAspectRatio: false,
-    plugins: { legend: { position: "bottom", labels: { color: "#94a3b8", font: { family: "Syne" } } } },
+    plugins: { legend: { position: "bottom", labels: { color: chartTextColor, font: { family: "Syne" } } } },
   };
 
   // Destroy any existing CEO chart instances to prevent "Canvas is already in use"
@@ -43006,7 +43025,7 @@ function renderCeoDashboard() {
     window.ceoChartInstances.revenue = new Chart(revCtx.getContext("2d"), {
       type: "line",
       data: { labels: revLabels, datasets: [{ label: "Revenue", data: revData, borderColor: "#fbbf24", backgroundColor: "rgba(251,191,36,0.1)", fill: true, tension: 0.4, pointRadius: 4 }] },
-      options: { ...chartCfg, scales: { y: { grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, x: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
+      options: { ...chartCfg, scales: { y: { grid: { color: chartGridColor }, ticks: { color: chartTextColor } }, x: { grid: { display: false }, ticks: { color: chartTextColor } } } },
     });
   }
 
@@ -43034,7 +43053,7 @@ function renderCeoDashboard() {
           { label: "Out", data: outData, backgroundColor: "#ef4444" },
         ],
       },
-      options: { ...chartCfg, scales: { y: { beginAtZero: true, grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, x: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
+      options: { ...chartCfg, scales: { y: { beginAtZero: true, grid: { color: chartGridColor }, ticks: { color: chartTextColor } }, x: { grid: { display: false }, ticks: { color: chartTextColor } } } },
     });
   }
 
@@ -43051,7 +43070,7 @@ function renderCeoDashboard() {
         labels: coachStudentSorted.map((c) => c.name),
         datasets: [{ label: "Students", data: coachStudentSorted.map((c) => c.count), backgroundColor: ["#60a5fa","#a78bfa","#34d399","#fbbf24","#ef4444","#818cf8","#fb7185","#34d399","#a78bfa","#60a5fa"] }],
       },
-      options: { ...chartCfg, indexAxis: "y", scales: { x: { beginAtZero: true, grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#94a3b8" } }, y: { grid: { display: false }, ticks: { color: "#94a3b8" } } } },
+      options: { ...chartCfg, indexAxis: "y", scales: { x: { beginAtZero: true, grid: { color: chartGridColor }, ticks: { color: chartTextColor } }, y: { grid: { display: false }, ticks: { color: chartTextColor } } } },
     });
   }
 
@@ -43091,7 +43110,7 @@ function renderCeoDashboard() {
     }
   }
 
-  if (window.toast) window.toast("CEO Dashboard loaded", "success");
+  if (!silent && window.toast) window.toast("CEO Dashboard loaded", "success");
   window._ceoRendering = false;
 }
 
@@ -44166,12 +44185,13 @@ function drawCircularProgress(canvasId, percent, color) {
   const center = size / 2;
   const endAngle = (percent / 100) * 2 * Math.PI - Math.PI / 2;
 
+  const progressLight = document.body.dataset.theme === "light";
   ctx.clearRect(0, 0, size, size);
   // Track
   ctx.beginPath();
   ctx.arc(center, center, radius, 0, 2 * Math.PI);
   ctx.lineWidth = lineWidth;
-  ctx.strokeStyle = "rgba(255,255,255,0.08)";
+  ctx.strokeStyle = progressLight ? "rgba(15,23,42,0.10)" : "rgba(255,255,255,0.08)";
   ctx.lineCap = "round";
   ctx.stroke();
   // Progress
@@ -44182,7 +44202,7 @@ function drawCircularProgress(canvasId, percent, color) {
   ctx.lineCap = "round";
   ctx.stroke();
   // Center text
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = progressLight ? "#0f172a" : "#fff";
   ctx.font = "bold 20px Syne, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -44201,7 +44221,7 @@ function renderStarRating(containerId, rating) {
     else html += "☆";
   }
   el.innerHTML = html;
-  el.style.color = "#fbbf24";
+  el.style.color = document.body.dataset.theme === "light" ? "#d97706" : "#fbbf24";
   el.style.fontSize = "14px";
   el.style.letterSpacing = "2px";
 }
@@ -44210,6 +44230,7 @@ window.renderCeoDashboard = renderCeoDashboard;
 
 window.refreshCeoDashboard = async function () {
   await fetchCeoDashboardData();
+  window._ceoDashboardLoaded = true;
   renderCeoDashboard();
 };
 
@@ -44509,7 +44530,7 @@ function _perfBar(pct) {
 }
 function _perfAttCell(pct, detail) {
   if (pct === null || pct === undefined) return '<span class="ceo-perf-muted">—</span>';
-  return `<div style="font-weight:700;color:#f8fafc;">${pct}%</div>${_perfBar(pct)}<div class="ceo-perf-sub">${escapeHtml(detail || "")}</div>`;
+  return `<div style="font-weight:700;color:var(--ceo-text-strong);">${pct}%</div>${_perfBar(pct)}<div class="ceo-perf-sub">${escapeHtml(detail || "")}</div>`;
 }
 function _perfFeedbackCell(avg, count) {
   if (!count) return '<span class="ceo-perf-muted">Not rated</span>';
@@ -45034,7 +45055,7 @@ function _renderCeoPerfTab(model) {
                     ? `<div style="font-weight:700;">${r.homeworkPct}%</div>${_perfBar(r.homeworkPct)}<div class="ceo-perf-sub">${r.hwCompleted}/${r.hwTotal} submitted</div>`
                     : '<span class="ceo-perf-muted">—</span><div class="ceo-perf-sub">No submissions</div>'}
                 </td>
-                <td>${r.arrears > 0 ? `<span style="color:#f87171;font-weight:700;">₹${r.arrears.toLocaleString("en-IN")}</span>` : '<span class="ceo-perf-muted">₹0</span>'}</td>
+                <td>${r.arrears > 0 ? `<span style="color:var(--ceo-danger);font-weight:700;">₹${r.arrears.toLocaleString("en-IN")}</span>` : '<span class="ceo-perf-muted">₹0</span>'}</td>
                 <td>${_perfScoreBadge(r.score)}</td>
               </tr>
             `).join("")}
