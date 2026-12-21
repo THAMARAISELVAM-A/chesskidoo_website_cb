@@ -8106,3 +8106,127 @@ body[data-theme="light"]:is(.ceo-mode, .admin-mode) #coach-feedback-modal .modal
 body[data-theme="light"]:is(.ceo-mode, .admin-mode) #center-modal .modal-box input[type="checkbox"],
 body[data-theme="light"]:is(.ceo-mode, .admin-mode) #staff-modal .modal-box input[type="checkbox"] { accent-color: var(--ceo-gold); }
 
+/* ── Clock / time picker (batch scheduling) ── */
+#clock-picker-modal .clock-picker-box {
+  max-width: 360px;
+  width: 92%;
+  margin: 0 auto;
+  padding: 26px 24px 22px;
+}
+.clock-picker-display {
+  font-family: var(--font-ui);
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--gold);
+  text-align: center;
+  margin: 12px 0 4px;
+  letter-spacing: 0.4px;
+  font-variant-numeric: tabular-nums;
+}
+.clock-picker-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 22px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.clock-picker-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ivory3);
+  text-align: center;
+}
+.clock-picker-back {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  color: var(--gold);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.clock-picker-back:hover { text-decoration: underline; }
+.clock-picker-back:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.clock-picker-face {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: radial-gradient(circle at 50% 45%, var(--surface2) 0%, var(--surface) 72%);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.16);
+  touch-action: manipulation;
+}
+.clock-face-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface2);
+  color: var(--ivory);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.clock-face-btn.is-minute {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: -0.2px;
+}
+.clock-face-btn:hover {
+  background: var(--surface3);
+  border-color: var(--border);
+}
+.clock-face-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.clock-face-btn.is-selected {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #14110a;
+  box-shadow: 0 4px 14px var(--gold-glow);
+}
+.clock-face-btn.is-selected:hover { color: #14110a; }
+.clock-picker-ampm {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.clock-ampm-btn { min-width: 60px; font-weight: 700; }
+.clock-ampm-btn.is-active {
+  background: var(--gold) !important;
+  border-color: var(--gold) !important;
+  color: #14110a !important;
+  box-shadow: 0 4px 12px var(--gold-glow);
+}
+.clock-picker-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+@media (max-width: 420px) {
+  #clock-picker-modal .clock-picker-box { padding: 22px 16px 18px; }
+  .clock-picker-face { width: 248px; height: 248px; }
+  .clock-face-btn { width: 36px; height: 36px; }
+}
+

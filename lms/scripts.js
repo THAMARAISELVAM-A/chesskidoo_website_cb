@@ -44179,11 +44179,14 @@ function drawCircularProgress(canvasId, percent, color) {
   const canvas = $(canvasId);
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
-  const size = 120;
+  if (!ctx) return;
+  const size = Math.min(canvas.width, canvas.height) || 140;
   const lineWidth = 10;
-  const radius = (size - lineWidth) / 2;
+  const radius = size / 2 - lineWidth / 2 - 10;
   const center = size / 2;
-  const endAngle = (percent / 100) * 2 * Math.PI - Math.PI / 2;
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  const startAngle = -Math.PI / 2;
+  const endAngle = startAngle + (pct / 100) * 2 * Math.PI;
 
   const progressLight = document.body.dataset.theme === "light";
   ctx.clearRect(0, 0, size, size);
@@ -44194,19 +44197,17 @@ function drawCircularProgress(canvasId, percent, color) {
   ctx.strokeStyle = progressLight ? "rgba(15,23,42,0.10)" : "rgba(255,255,255,0.08)";
   ctx.lineCap = "round";
   ctx.stroke();
-  // Progress
-  ctx.beginPath();
-  ctx.arc(center, center, radius, -Math.PI / 2, endAngle);
-  ctx.lineWidth = lineWidth;
-  ctx.strokeStyle = color;
-  ctx.lineCap = "round";
-  ctx.stroke();
-  // Center text
-  ctx.fillStyle = progressLight ? "#0f172a" : "#fff";
-  ctx.font = "bold 20px Syne, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(percent + "%", center, center + 6);
+  // Progress (skip the round-cap dot when there is no progress)
+  if (pct > 0) {
+    ctx.beginPath();
+    ctx.arc(center, center, radius, startAngle, endAngle);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = color;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+  // The percentage is rendered once by the HTML overlay (.ceo-circular-text),
+  // so no text is drawn on the canvas (prevents overlapping duplicate values).
 }
 
 function renderStarRating(containerId, rating) {
