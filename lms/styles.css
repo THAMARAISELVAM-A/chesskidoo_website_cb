@@ -8230,3 +8230,24 @@ body[data-theme="light"]:is(.ceo-mode, .admin-mode) #staff-modal .modal-box inpu
   .clock-face-btn { width: 36px; height: 36px; }
 }
 
+/* ── CEO top-bar quick actions (Financial Report / Export Academy Data) ── */
+#ceo-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+body.ceo-mode #top-btn-area:empty { display: none !important; }
+@media (max-width: 768px) {
+  #ceo-topbar-actions {
+    width: 100%;
+  }
+  #ceo-topbar-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+    font-size: 11px;
+    padding: 8px 12px;
+  }
+}
+

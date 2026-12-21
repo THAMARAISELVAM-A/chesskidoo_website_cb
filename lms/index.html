@@ -32,7 +32,7 @@
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
   <link href="/lms/fonts/fonts.css" rel="stylesheet"/>
-  <link rel="stylesheet" href="/lms/styles.css?v=20261221a"/>
+  <link rel="stylesheet" href="/lms/styles.css?v=20261221c"/>
 
    <!-- Local Libraries (self-hosted) -->
    <script src="/lms/lib/chess.min.js"></script>
@@ -158,8 +158,6 @@
     <div class="nav-item admin-only ceo-only" id="nav-ceo-progress" onclick="setPage('ceo-progress')"><span class="ico">📈</span> Progress Tracker</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-centers" onclick="setPage('ceo-centers')"><span class="ico">🏫</span> Centers</div>
     <div class="nav-item admin-only ceo-only" id="nav-ceo-staff" onclick="setPage('ceo-staff')"><span class="ico">👥</span> Staff &amp; Departments</div>
-    <div class="nav-item admin-only ceo-only" id="nav-ceo-reports" onclick="setPage('exp')"><span class="ico">📊</span> Financial Report</div>
-    <div class="nav-item admin-only ceo-only" id="nav-ceo-export" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()"><span class="ico">📤</span> Export Academy Data</div>
 
     <!-- Admin -->
     <div class="nav-item admin-only" id="nav-dash" onclick="setPage('dash')"><span class="ico">📊</span> Dashboard</div>
@@ -243,6 +241,10 @@
     <div class="top-nav-right">
 
       <button type="button" class="btn btn-outline" onclick="showNotifications()" title="Notifications" id="notification-btn">🔔 <span id="notification-badge" class="badge badge-danger" style="display:none">0</span></button>
+      <div id="ceo-topbar-actions" class="ceo-topbar-actions ceo-only" role="group" aria-label="CEO quick actions">
+        <button type="button" class="btn btn-outline" id="ceo-top-financial-report" onclick="setPage('exp')" title="Financial Report">📄 Financial Report</button>
+        <button type="button" class="btn btn-gold" id="ceo-top-export-data" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()" title="Export Academy Data">📥 Export Academy Data</button>
+      </div>
        <div id="top-btn-area" style="display:flex;gap:16px;align-items:center"></div>
       <div class="top-profile" id="top-profile" onclick="openProfile()" style="display:none;">
         <img id="top-profile-av" class="top-profile-av" src="" alt="Profile">
@@ -5846,7 +5848,7 @@
       <script src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
       <script src="/lms/js/access.js?v=1.9&t=20260730b"></script>
       <script src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
-      <script src="/lms/scripts.js?v=20261221a" charset="utf-8"></script>
+      <script src="/lms/scripts.js?v=20261221c" charset="utf-8"></script>
       <script src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
       <script src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
       <script src="/lms/js/expenditures.js?v=1.2&t=20261221a" charset="utf-8"></script>
