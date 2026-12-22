@@ -16361,7 +16361,7 @@ let homeworkLoadPromise = null;
 
       btnArea.innerHTML = "";
 
-      if (role === "admin" || role === "master") {
+      if (role === "admin" || role === "master" || role === "ceo") {
 
         if (p === "dash") {
 
