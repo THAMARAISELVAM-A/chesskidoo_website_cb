@@ -16377,11 +16377,11 @@ let homeworkLoadPromise = null;
 
           </div>
 
-          <button class="btn btn-outline" onclick="if(window.generateReportPDF)window.generateReportPDF()">📄 Financial Report</button>
+          ${role === "ceo" ? "" : `<button class="btn btn-outline" onclick="if(window.generateReportPDF)window.generateReportPDF()">📄 Financial Report</button>`}
 
           <button class="btn btn-outline" onclick="if(window.generateReportPPT)window.generateReportPPT()" style="border-color:var(--amber); color:var(--amber);">📊 Boardroom Slides</button>
 
-          <button class="btn btn-gold" onclick="exportAcademyData()">📥 Export Academy Data</button>
+          ${role === "ceo" ? "" : `<button class="btn btn-gold" onclick="exportAcademyData()">📥 Export Academy Data</button>`}
 
         `;
 
@@ -16437,15 +16437,15 @@ if (p === "stud")
 
           btnArea.innerHTML = `
 
-          <button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report (PDF)</button>
+          ${role === "ceo" ? "" : `<button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report (PDF)</button>`}
 
           <button class="btn btn-outline-grey" onclick="window.toast && window.toast('Boardroom Slides (PPTX) coming soon', 'info')">📊 Boardroom Slides (PPTX)</button>
 
-          <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data (CSV)</button>
+          ${role === "ceo" ? "" : `<button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data (CSV)</button>`}
 
         `;
 
-        if (p === "ceo-centers")
+if (p === "ceo-centers" && role !== "ceo")
 
           btnArea.innerHTML = `
 
@@ -16455,7 +16455,7 @@ if (p === "stud")
 
         `;
 
-        if (p === "ceo-progress")
+if (p === "ceo-progress" && role !== "ceo")
 
           btnArea.innerHTML = `
 
