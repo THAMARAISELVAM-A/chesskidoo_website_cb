@@ -1,5 +1,9 @@
-// api/expenditures.js
-// ChessKidoo Academy Expenditure Endpoint — Persistent Supabase DB backed
+// supabase/functions/expenditures/index.ts
+// ChessKidoo Academy Expenditure Endpoint — Supabase Edge Function
+// (replaces api/expenditures.js, which was counted toward the Vercel Hobby 12-function limit)
+
+const supabaseUrl = Deno.env.get('SUPABASE_URL') || Deno.env.get('VITE_SUPABASE_URL') || "https://vseombfkrvpffnpgbsnk.supabase.co";
+const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('VITE_SUPABASE_ANON_KEY') || "";
 
 const corsHeaders = {
   'Content-Type': 'application/json',
@@ -8,10 +12,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-portal-student-id'
 };
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://vseombfkrvpffnpgbsnk.supabase.co";
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
-
-function jsonResponse(body, status = 200) {
+function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -19,26 +20,26 @@ function jsonResponse(body, status = 200) {
 }
 
 // In-memory fallback cache
-let expendituresCache = [];
+let expendituresCache: any[] = [];
 
-async function sbFetch(path, options = {}) {
+async function sbFetch(path: string, options: RequestInit = {}): Promise<Response | null> {
   if (!supabaseKey) return null;
-  const headers = {
+  const headers: Record<string, string> = {
     apikey: supabaseKey,
     Authorization: `Bearer ${supabaseKey}`,
     'Content-Type': 'application/json',
-    ...(options.headers || {})
+    ...(options.headers as Record<string, string> || {})
   };
   try {
     const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, { ...options, headers });
     return res;
   } catch (e) {
-    console.warn('[Expenditures API] Supabase request note:', e.message);
+    console.warn('[Expenditures API] Supabase request note:', (e as Error).message);
     return null;
   }
 }
 
-async function handleRequest(request) {
+async function handleRequest(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -60,9 +61,9 @@ async function handleRequest(request) {
       if (sbRes && sbRes.ok) {
         const list = await sbRes.json();
         if (Array.isArray(list)) {
-          const total_expense = list.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
-          const category_totals = {};
-          list.forEach((e) => {
+          const total_expense = list.reduce((acc: number, e: any) => acc + (Number(e.amount) || 0), 0);
+          const category_totals: Record<string, number> = {};
+          list.forEach((e: any) => {
             const cat = e.category || 'Other';
             category_totals[cat] = (category_totals[cat] || 0) + (Number(e.amount) || 0);
           });
@@ -72,13 +73,13 @@ async function handleRequest(request) {
         }
       }
     } catch (_) {}
-    const filtered = expendituresCache.filter((e) => {
+    const filtered = expendituresCache.filter((e: any) => {
       const d = String(e.date || '').slice(0, 7);
       return d === month;
     });
-    const total_expense = filtered.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
-    const category_totals = {};
-    filtered.forEach((e) => {
+    const total_expense = filtered.reduce((acc: number, e: any) => acc + (Number(e.amount) || 0), 0);
+    const category_totals: Record<string, number> = {};
+    filtered.forEach((e: any) => {
       const cat = e.category || 'Other';
       category_totals[cat] = (category_totals[cat] || 0) + (Number(e.amount) || 0);
     });
@@ -97,7 +98,7 @@ async function handleRequest(request) {
           if (Array.isArray(list) && list.length > 0) return jsonResponse(list[0]);
         }
       } catch (_) {}
-      const e = expendituresCache.find(x => String(x.id) === String(id));
+      const e = expendituresCache.find((x: any) => String(x.id) === String(id));
       if (e) return jsonResponse(e);
       return jsonResponse({ error: 'Not found' }, 404);
     }
@@ -139,7 +140,7 @@ async function handleRequest(request) {
     if (isNaN(amount) || amount <= 0) return jsonResponse({ error: 'Enter a valid amount > 0' }, 400);
 
     const expenseRecord = {
-      id: body.id || `exp_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      id: body.id || `exp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       date,
       category,
       description,
@@ -163,7 +164,7 @@ async function handleRequest(request) {
         return jsonResponse({ data: rec, success: true }, 201);
       }
     } catch (e) {
-      console.warn('[Expenditures API] Supabase insert note:', e.message);
+      console.warn('[Expenditures API] Supabase insert note:', (e as Error).message);
     }
 
     expendituresCache.unshift(expenseRecord);
@@ -181,7 +182,7 @@ async function handleRequest(request) {
 
     if (!id) return jsonResponse({ error: 'Expenditure ID is required' }, 400);
 
-    const updates = {
+    const updates: Record<string, unknown> = {
       ...(body.date !== undefined ? { date: body.date } : {}),
       ...(body.category !== undefined ? { category: String(body.category).trim() } : {}),
       ...(body.description !== undefined ? { description: String(body.description).trim() } : {}),
@@ -203,7 +204,7 @@ async function handleRequest(request) {
       }
     } catch (_) {}
 
-    const idx = expendituresCache.findIndex(a => String(a.id) === String(id));
+    const idx = expendituresCache.findIndex((a: any) => String(a.id) === String(id));
     if (idx >= 0) {
       expendituresCache[idx] = { ...expendituresCache[idx], ...updates };
       return jsonResponse({ data: expendituresCache[idx], success: true });
@@ -218,52 +219,11 @@ async function handleRequest(request) {
     try {
       await sbFetch(`expenditures?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
     } catch (_) {}
-    expendituresCache = expendituresCache.filter(c => String(c.id) !== String(id));
+    expendituresCache = expendituresCache.filter((c: any) => String(c.id) !== String(id));
     return jsonResponse({ success: true });
   }
 
   return jsonResponse({ error: 'Method not allowed' }, 405);
 }
 
-export default async function handler(req, res) {
-  if (req && typeof req.headers?.get !== 'function' && res && typeof res.status === 'function') {
-    const method = req.method || 'GET';
-    const rawUrl = req.url || '/';
-    const fullUrl = rawUrl.startsWith('http') ? rawUrl : `http://localhost${rawUrl}`;
-    const urlObj = new URL(fullUrl);
-    if (req.query) {
-      Object.entries(req.query).forEach(([k, v]) => {
-        if (v !== undefined) urlObj.searchParams.set(k, String(v));
-      });
-    }
-
-    const headers = new Headers();
-    Object.entries(req.headers || {}).forEach(([k, v]) => {
-      if (Array.isArray(v)) v.forEach(val => headers.append(k, val));
-      else if (v) headers.set(k, String(v));
-    });
-
-    const webReq = new Request(urlObj.toString(), {
-      method,
-      headers,
-      body: (method !== 'GET' && method !== 'HEAD' && req.body) ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body)) : undefined
-    });
-
-    const webRes = await handleRequest(webReq);
-    let data;
-    try {
-      data = await webRes.json();
-    } catch (_) {
-      data = {};
-    }
-    return res.status(webRes.status).json(data);
-  }
-  return handleRequest(req);
-}
-
-export const GET = handleRequest;
-export const POST = handleRequest;
-export const PUT = handleRequest;
-export const PATCH = handleRequest;
-export const DELETE = handleRequest;
-export const OPTIONS = handleRequest;
+Deno.serve(handleRequest);

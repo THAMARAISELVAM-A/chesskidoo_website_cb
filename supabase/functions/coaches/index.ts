@@ -1,5 +1,9 @@
-// api/coaches.js
-// ChessKidoo Academy Coach Data Endpoint — Persistent Supabase DB backed
+// supabase/functions/coaches/index.ts
+// ChessKidoo Academy Coach Data Endpoint — Supabase Edge Function
+// (replaces api/coaches.js, which was counted toward the Vercel Hobby 12-function limit)
+
+const supabaseUrl = Deno.env.get('SUPABASE_URL') || Deno.env.get('VITE_SUPABASE_URL') || "https://vseombfkrvpffnpgbsnk.supabase.co";
+const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('VITE_SUPABASE_ANON_KEY') || "";
 
 const corsHeaders = {
   'Content-Type': 'application/json',
@@ -8,10 +12,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey, x-portal-student-id'
 };
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://vseombfkrvpffnpgbsnk.supabase.co";
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
-
-function jsonResponse(body, status = 200) {
+function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -19,26 +20,26 @@ function jsonResponse(body, status = 200) {
 }
 
 // In-memory fallback cache
-let coachesCache = [];
+let coachesCache: any[] = [];
 
-async function sbFetch(path, options = {}) {
+async function sbFetch(path: string, options: RequestInit = {}): Promise<Response | null> {
   if (!supabaseKey) return null;
-  const headers = {
+  const headers: Record<string, string> = {
     apikey: supabaseKey,
     Authorization: `Bearer ${supabaseKey}`,
     'Content-Type': 'application/json',
-    ...(options.headers || {})
+    ...(options.headers as Record<string, string> || {})
   };
   try {
     const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, { ...options, headers });
     return res;
   } catch (e) {
-    console.warn('[Coaches API] Supabase request note:', e.message);
+    console.warn('[Coaches API] Supabase request note:', (e as Error).message);
     return null;
   }
 }
 
-async function handleRequest(request) {
+async function handleRequest(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -56,7 +57,7 @@ async function handleRequest(request) {
           if (Array.isArray(list) && list.length > 0) return jsonResponse(list[0]);
         }
       } catch (_) {}
-      const c = coachesCache.find(x => String(x.id) === String(id));
+      const c = coachesCache.find((x: any) => String(x.id) === String(id));
       if (c) return jsonResponse(c);
       return jsonResponse({ error: 'Not found' }, 404);
     }
@@ -87,7 +88,7 @@ async function handleRequest(request) {
     if (!name) return jsonResponse({ error: 'Coach name is required' }, 400);
 
     const coachRecord = {
-      id: body.id || `coach_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      id: body.id || `coach_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       name,
       full_name: body.full_name || name,
       email: body.email || null,
@@ -114,7 +115,7 @@ async function handleRequest(request) {
         return jsonResponse({ data: rec, success: true }, 201);
       }
     } catch (e) {
-      console.warn('[Coaches API] Supabase insert note:', e.message);
+      console.warn('[Coaches API] Supabase insert note:', (e as Error).message);
     }
 
     coachesCache.unshift(coachRecord);
@@ -132,7 +133,7 @@ async function handleRequest(request) {
 
     if (!id) return jsonResponse({ error: 'Coach ID is required' }, 400);
 
-    const updates = {
+    const updates: Record<string, unknown> = {
       ...(body.name !== undefined ? { name: String(body.name).trim() } : {}),
       ...(body.full_name !== undefined ? { full_name: String(body.full_name).trim() } : {}),
       ...(body.email !== undefined ? { email: body.email || null } : {}),
@@ -156,7 +157,7 @@ async function handleRequest(request) {
       }
     } catch (_) {}
 
-    const idx = coachesCache.findIndex(a => String(a.id) === String(id));
+    const idx = coachesCache.findIndex((a: any) => String(a.id) === String(id));
     if (idx >= 0) {
       coachesCache[idx] = { ...coachesCache[idx], ...updates };
       return jsonResponse({ data: coachesCache[idx], success: true });
@@ -171,52 +172,11 @@ async function handleRequest(request) {
     try {
       await sbFetch(`coaches?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
     } catch (_) {}
-    coachesCache = coachesCache.filter(c => String(c.id) !== String(id));
+    coachesCache = coachesCache.filter((c: any) => String(c.id) !== String(id));
     return jsonResponse({ success: true });
   }
 
   return jsonResponse({ error: 'Method not allowed' }, 405);
 }
 
-export default async function handler(req, res) {
-  if (req && typeof req.headers?.get !== 'function' && res && typeof res.status === 'function') {
-    const method = req.method || 'GET';
-    const rawUrl = req.url || '/';
-    const fullUrl = rawUrl.startsWith('http') ? rawUrl : `http://localhost${rawUrl}`;
-    const urlObj = new URL(fullUrl);
-    if (req.query) {
-      Object.entries(req.query).forEach(([k, v]) => {
-        if (v !== undefined) urlObj.searchParams.set(k, String(v));
-      });
-    }
-
-    const headers = new Headers();
-    Object.entries(req.headers || {}).forEach(([k, v]) => {
-      if (Array.isArray(v)) v.forEach(val => headers.append(k, val));
-      else if (v) headers.set(k, String(v));
-    });
-
-    const webReq = new Request(urlObj.toString(), {
-      method,
-      headers,
-      body: (method !== 'GET' && method !== 'HEAD' && req.body) ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body)) : undefined
-    });
-
-    const webRes = await handleRequest(webReq);
-    let data;
-    try {
-      data = await webRes.json();
-    } catch (_) {
-      data = {};
-    }
-    return res.status(webRes.status).json(data);
-  }
-  return handleRequest(req);
-}
-
-export const GET = handleRequest;
-export const POST = handleRequest;
-export const PUT = handleRequest;
-export const PATCH = handleRequest;
-export const DELETE = handleRequest;
-export const OPTIONS = handleRequest;
+Deno.serve(handleRequest);
