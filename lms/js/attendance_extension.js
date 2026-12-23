@@ -65,6 +65,7 @@ window.renderMonthlyMatrix = function() {
 };
 
 window.toggleCellAttendance = async function(studentId, date, currentStatus) {
+   // Cycle: empty -> present -> absent -> late -> excused -> empty
    const statusCycle = ['', 'present', 'absent', 'late', 'excused'];
    let newStatus = '';
    if (!currentStatus) newStatus = 'present';
@@ -72,43 +73,52 @@ window.toggleCellAttendance = async function(studentId, date, currentStatus) {
      const currentIndex = statusCycle.indexOf(currentStatus);
      newStatus = currentIndex < statusCycle.length - 1 ? statusCycle[currentIndex + 1] : '';
    }
-
-   const existingIndex = allAttendance.findIndex(a => String(a.student_id) === String(studentId) && a.date === date);
-   const existingRecord = existingIndex > -1 ? allAttendance[existingIndex] : null;
-   const existingNotes = existingRecord ? String(existingRecord.notes || '') : '';
-
-   if (newStatus === '') {
-     if (existingIndex > -1) {
-       allAttendance[existingIndex] = { ...existingRecord, status: '', notes: existingNotes };
-     }
-   } else {
-     if (existingIndex > -1) {
-       allAttendance[existingIndex].status = newStatus;
-     } else {
-       allAttendance.push({ student_id: studentId, date: date, status: newStatus, notes: '' });
-     }
-   }
-
+  
+  // Optimistic UI update in local state
+  const existingIndex = allAttendance.findIndex(a => String(a.student_id) === String(studentId) && a.date === date);
+  if (newStatus === '') {
+    if (existingIndex > -1) {
+      allAttendance.splice(existingIndex, 1); // remove
+    }
+  } else {
+    if (existingIndex > -1) {
+      allAttendance[existingIndex].status = newStatus;
+    } else {
+      allAttendance.push({ student_id: studentId, date: date, status: newStatus, notes: '' });
+    }
+}
+   
+   // Re-render
    if (typeof window.renderMonthlyMatrix === 'function') window.renderMonthlyMatrix();
    if (typeof window.renderChildAttendance === 'function') window.renderChildAttendance();
 
+   // LocalStorage persistence
    try {
      localStorage.setItem('ck_attendance_records', JSON.stringify(window.allAttendance || allAttendance || []));
    } catch (_) {}
-
-   const payload = [{
-     student_id: studentId,
-     date: date,
-     status: newStatus,
-     notes: existingNotes
-   }];
-
-   apiCall('/api/attendance', { method: 'POST', body: JSON.stringify(payload) })
-     .catch(async () => {
-       if (window.supabaseClient) {
-         await window.supabaseClient.from('attendance').upsert(payload).catch(() => {});
-       }
-     });
+  
+   // API / Supabase Call in background
+   if (newStatus !== '') {
+     const payload = [{ student_id: studentId, date: date, status: newStatus, notes: '' }];
+     apiCall('/api/attendance', { method: 'POST', body: JSON.stringify(payload) })
+       .catch(async () => {
+         if (window.supabaseClient) {
+           await window.supabaseClient.from('attendance').upsert(payload).catch(() => {});
+         }
+       });
+   } else {
+     // Delete the attendance record when status is cleared
+     apiCall(`/api/attendance?student_id=${encodeURIComponent(studentId)}&date=${encodeURIComponent(date)}`, { method: 'DELETE' })
+       .catch(async () => {
+         if (window.supabaseClient) {
+           await window.supabaseClient.from('attendance')
+             .delete()
+             .eq('student_id', studentId)
+             .eq('date', date)
+             .catch(() => {});
+         }
+       });
+   }
  };
 
 // --- MASTER SCHEDULE MATRIX (100% DYNAMIC) ---
@@ -585,8 +595,8 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     return;
   }
 
-  const targetYear = (year !== undefined && year !== null) ? year : (window.currentCalYear || new Date().getUTCFullYear());
-  const targetMonth = (month !== undefined && month !== null) ? month : (window.currentCalMonth !== undefined ? window.currentCalMonth : new Date().getUTCMonth());
+  const targetYear = (year !== undefined && year !== null) ? year : (window.currentCalYear || new Date().getFullYear());
+  const targetMonth = (month !== undefined && month !== null) ? month : (window.currentCalMonth !== undefined ? window.currentCalMonth : new Date().getMonth());
   window.currentCalYear = targetYear;
   window.currentCalMonth = targetMonth;
 
@@ -616,7 +626,7 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     return true;
   });
 
-  const firstDay = new Date(Date.UTC(targetYear, targetMonth, 1)).getUTCDay();
+  const firstDay = new Date(targetYear, targetMonth, 1).getDay(); // 0 is Sun
   const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
 
   const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -640,7 +650,7 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     const notesParsed = record ? window.parseAttendanceNotes(record.notes || record.note || '') : null;
 
     if (!record) {
-      const dayOfWeek = new Date(dStr + "T00:00:00Z").getUTCDay();
+      const dayOfWeek = new Date(dStr).getDay();
       const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const dayName = dayNames[dayOfWeek];
 
@@ -697,12 +707,11 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     if (notesParsed && notesParsed.topic && notesParsed.topic !== 'Chess Training') {
       topicBadge = `<div style="font-size:10px;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;" title="${window.escapeHtml ? window.escapeHtml(notesParsed.topic) : notesParsed.topic}">📚 ${window.escapeHtml ? window.escapeHtml(notesParsed.topic) : notesParsed.topic}</div>`;
     }
-    if (hwOnDate.length > 0 && status === 'present') {
+    if (hwOnDate.length > 0) {
       topicBadge += `<div style="font-size:10px;color:var(--emerald);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;" title="${hwOnDate.map(h => h.title).join(', ')}">📝 HW: ${window.escapeHtml ? window.escapeHtml(hwOnDate[0].title) : hwOnDate[0].title}</div>`;
     }
 
-    const jsEsc = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"');
-    const clickAction = `window.openAttendanceDayDetail('${jsEsc(s.id)}', '${jsEsc(dStr)}')`;
+    const clickAction = `window.openAttendanceDayDetail('${s.id}', '${dStr}')`;
 
     daysHtml += `
       <div class="cal-day-cell ${cellClass}" onclick="${clickAction}" style="${badgeStyle} border-radius:8px; padding:8px 4px; height:85px; display:flex; flex-direction:column; justify-content:space-between; text-align:center; cursor:pointer; transition:transform 0.15s, box-shadow 0.15s; position:relative;">
@@ -748,8 +757,8 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
 
 window.changeAttendanceCalendarMonth = function(studentId, delta, resetToToday) {
   if (resetToToday) {
-    window.currentCalYear = new Date().getUTCFullYear();
-    window.currentCalMonth = new Date().getUTCMonth();
+    window.currentCalYear = new Date().getFullYear();
+    window.currentCalMonth = new Date().getMonth();
   } else {
     window.currentCalMonth += delta;
     if (window.currentCalMonth < 0) {
@@ -790,7 +799,7 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
   let status = att ? att.status : 'No record';
 
   if (!att) {
-    const dayOfWeek = new Date(dateStr + "T00:00:00Z").getUTCDay();
+    const dayOfWeek = new Date(dateStr).getDay();
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const dayName = dayNames[dayOfWeek];
 
@@ -808,12 +817,27 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
     });
 
     if (hasStudentDay || hasBatchClass) {
+      const hwOnDay = (window.allHomework || []).filter(h => {
+        const hDate = (h.due_date || h.created_at || '').slice(0, 10);
+        if (hDate !== dateStr) return false;
+        if (typeof window.assignmentAppliesToStudent === 'function') {
+          return window.assignmentAppliesToStudent(h, String(s.id), window.allStudents || []);
+        }
+        if (h.student_id && String(h.student_id) === String(s.id)) return true;
+        if (h.batch_id && s.batch_id && String(h.batch_id) === String(s.batch_id)) return true;
+        if (h.target_type === 'all') return true;
+        return false;
+      });
+      if (hwOnDay.length > 0) {
+        status = 'present';
+      } else {
         const todayStr = new Date().toISOString().split('T')[0];
         if (dateStr < todayStr) {
           status = 'pending';
         } else {
           status = '';
         }
+      }
     }
   }
 
@@ -841,7 +865,7 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
           <div style="font-size:13px;color:var(--ivory);">${(parsed && parsed.duration) ? parsed.duration : 'One Hour'} &bull; ${(parsed && parsed.subject) ? parsed.subject : 'Chess (Core)'}</div>
         </div>
 
-        ${hw.length > 0 && status === 'present' ? `
+        ${hw.length > 0 ? `
           <div style="margin-bottom:14px;padding:12px;border-radius:8px;background:rgba(232,168,48,0.08);border:1px solid var(--gold);">
             <div style="font-size:12px;color:var(--gold);font-weight:700;margin-bottom:4px;">📝 Homework Assigned</div>
             ${hw.map(h => `<div style="font-size:13px;color:var(--ivory);margin-bottom:4px;">&bull; <strong>${window.escapeHtml(h.title)}</strong>: ${window.escapeHtml(h.description || '')}</div>`).join('')}

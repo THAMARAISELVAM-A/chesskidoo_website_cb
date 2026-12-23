@@ -20722,9 +20722,11 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       (studs || []).forEach((s) => {
         const st = getStudentPaymentStatus(s, targetMonth, targetYear);
+        // Total must match every row shown in the table (including rows that
+        // are Skipped / No Fee Required / Not Enrolled for the selected month).
+        total++;
         if (st === "Not Enrolled" || st === "No Fee Required" || st === "Skipped") return;
         const fee = Number(getStudentMonthlyFee(s)) || 0;
-        total++;
         totalAmount += fee;
         if (st === "Paid") {
           paidCount++;
