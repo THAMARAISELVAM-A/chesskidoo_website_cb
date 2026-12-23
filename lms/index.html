@@ -75,7 +75,7 @@
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
   <link href="/lms/fonts/fonts.css" rel="stylesheet"/>
-  <link rel="stylesheet" href="/lms/styles.css?v=20261011a"/>
+  <link rel="stylesheet" href="/lms/styles.css?v=20261221c"/>
 
    <!-- Local Libraries (self-hosted). Heavy feature-only libraries
         (xlsx, html5-qrcode, jsPDF, QRious, html2canvas) are loaded on demand
@@ -190,16 +190,23 @@
       </div>
     </div>
   <div class="nav-group">
+    <!-- CEO items appear first for CEO login -->
+    <div class="nav-section-label ceo-only" style="padding:14px 14px 6px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--gold); opacity:.8;">CEO Command Center</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-dash" onclick="setPage('ceo-dash')"><span class="ico">♔</span> CEO Dashboard</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-performance" onclick="setPage('ceo-performance')"><span class="ico">🎯</span> Performance</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-progress" onclick="setPage('ceo-progress')"><span class="ico">📈</span> Progress Tracker</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-centers" onclick="setPage('ceo-centers')"><span class="ico">🏫</span> Centers</div>
+    <div class="nav-item admin-only ceo-only" id="nav-ceo-staff" onclick="setPage('ceo-staff')"><span class="ico">👥</span> Staff &amp; Departments</div>
+
     <!-- Admin -->
     <div class="nav-item admin-only" id="nav-dash" onclick="setPage('dash')"><span class="ico">📊</span> Dashboard</div>
     <div class="nav-item admin-only" id="nav-stud" onclick="setPage('stud')"><span class="ico">👨‍🎓</span> Students</div>
     <div class="nav-item admin-only" id="nav-coach-mgmt" onclick="setPage('coach-mgmt')"><span class="ico">👨‍🏫</span> Coaches</div>
+    <div class="nav-item admin-only" id="nav-admin-staff" onclick="setPage('ceo-staff')"><span class="ico">👥</span> Staff &amp; Departments</div>
 
-    <div class="nav-item admin-only" id="nav-batches" onclick="setPage('batches')"><span class="ico">👥</span> Batch Manager</div>
-    <div class="nav-item admin-only" id="nav-schedules" onclick="setPage('schedules')"><span class="ico">📅</span> Schedule Manager</div>
-    <div class="nav-item admin-only" id="nav-events" onclick="setPage('events')"><span class="ico">🏆</span> Event Manager</div>
+    <div class="nav-item admin-only ceo-only" id="nav-academy-ops" onclick="setPage('ceo-academy-ops')"><span class="ico">🏫</span> Academy Operations</div>
+
     <div class="nav-item admin-only" id="nav-fame" onclick="setPage('fame')"><span class="ico">🏅</span> Achievements</div>
-    <div class="nav-item admin-only" id="nav-attendance" onclick="setPage('attendance')"><span class="ico">📋</span> Attendance Manager</div>
     <div class="nav-item admin-only" id="nav-homework" onclick="setPage('homework')"><span class="ico">📚</span> Homework Manager</div>
 
     <!-- ── External academy tools �──
@@ -285,6 +292,10 @@
     <div class="top-nav-right">
 
       <button type="button" class="btn btn-outline" onclick="showNotifications()" title="Notifications" id="notification-btn">🔔 <span id="notification-badge" class="badge badge-danger" style="display:none">0</span></button>
+      <div id="ceo-topbar-actions" class="ceo-topbar-actions ceo-only" role="group" aria-label="CEO quick actions">
+        <button type="button" class="btn btn-outline" id="ceo-top-financial-report" onclick="setPage('exp')" title="Financial Report">📄 Financial Report</button>
+        <button type="button" class="btn btn-gold" id="ceo-top-export-data" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()" title="Export Academy Data">📥 Export Academy Data</button>
+      </div>
        <div id="top-btn-area" style="display:flex;gap:16px;align-items:center"></div>
       <div class="top-profile" id="top-profile" onclick="openProfile()" style="display:none;">
         <img id="top-profile-av" class="top-profile-av" src="" alt="Profile">
@@ -588,8 +599,8 @@
       </div>
       <div class="dash-grid" style="margin-bottom:14px">
         <div class="card"><div class="stat-label">Projected Revenue</div><div class="stat-value" style="color:var(--gold)" id="s-total-revenue">—</div></div>
-<div class="card"><div class="stat-label">Total Coach Cost</div><div class="stat-value" style="color: var(--ivory) !important;" id="s-total-cost">—</div></div>
-         <div class="card card-clickable" onclick="setPage('exp')"><div class="stat-label">Net Profit/Loss</div><div class="stat-value" style="color: var(--ivory) !important;" id="s-profit">—</div></div>
+        <div class="card ceo-only" style="display:none"><div class="stat-label">Total Coach Cost</div><div class="stat-value" style="color: var(--ivory) !important;" id="s-total-cost">—</div></div>
+         <div class="card card-clickable ceo-only" style="display:none" onclick="setPage('exp')"><div class="stat-label">Net Profit/Loss</div><div class="stat-value" style="color: var(--ivory) !important;" id="s-profit">—</div></div>
       </div>
        <div class="dash-grid" style="margin-bottom:14px">
          <div class="card card-clickable" onclick="setPage('bills')"><div class="stat-label">Last Month Due Amount</div><div class="stat-value" style="color: var(--ivory) !important; font-weight:800;" id="s-last-due">₹0</div></div>
@@ -660,6 +671,750 @@
       </div>
     </div>
 
+    <!-- CEO Dashboard -->
+    <div id="page-ceo-dash" class="page admin-only ceo-only">
+      <div class="ceo-dashboard ceo-page">
+        <!-- Header Banner -->
+        <div class="ceo-header">
+          <div class="ceo-header-inner">
+            <div class="ceo-logo-area">
+              <span class="ceo-king-icon">♔</span>
+              <div>
+                <div class="ceo-brand-name">CHESSKIDOO</div>
+                <div class="ceo-brand-sub">INDIA'S MOST TRUSTED CHESS LEARNING ECOSYSTEM</div>
+              </div>
+            </div>
+            <div class="ceo-header-badges">
+              <span class="ceo-pill-badge">CEO DASHBOARD</span>
+              <span class="ceo-tagline">ONE DASHBOARD. COMPLETE CONTROL. BETTER DECISIONS.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top Stat Cards -->
+        <div class="ceo-stats-row">
+          <div class="ceo-stat-card ceo-stat-blue">
+            <div class="ceo-stat-header">
+              <span class="ceo-stat-icon">👨‍🎓</span>
+              <span class="ceo-stat-label">Total Students</span>
+            </div>
+            <div class="ceo-stat-value" id="ceo-total-students">—</div>
+            <div class="ceo-stat-badge ceo-badge-blue" id="ceo-students-badge">+0 this month</div>
+            <div class="ceo-sparkline-wrap"><canvas id="ceo-students-spark" height="40"></canvas></div>
+          </div>
+          <div class="ceo-stat-card ceo-stat-green">
+            <div class="ceo-stat-header">
+              <span class="ceo-stat-icon">🏫</span>
+              <span class="ceo-stat-label">Total Centers</span>
+            </div>
+            <div class="ceo-stat-value" id="ceo-total-centers">—</div>
+            <div class="ceo-stat-badge ceo-badge-green" id="ceo-centers-badge">+0 new center</div>
+          </div>
+          <div class="ceo-stat-card ceo-stat-purple">
+            <div class="ceo-stat-header">
+              <span class="ceo-stat-icon">👨‍🏫</span>
+              <span class="ceo-stat-label">Total Coaches</span>
+            </div>
+            <div class="ceo-stat-value" id="ceo-total-coaches">—</div>
+            <div class="ceo-stat-badge ceo-badge-purple" id="ceo-coaches-badge">0 on leave</div>
+          </div>
+          <div class="ceo-stat-card ceo-stat-gold">
+            <div class="ceo-stat-header">
+              <span class="ceo-stat-icon">💰</span>
+              <span class="ceo-stat-label">Monthly Revenue</span>
+            </div>
+            <div class="ceo-stat-value" id="ceo-monthly-revenue">—</div>
+            <div class="ceo-stat-badge ceo-badge-gold" id="ceo-revenue-badge">+0% vs last month</div>
+          </div>
+        </div>
+
+        <!-- Middle Visualizations -->
+        <div class="ceo-charts-row">
+          <div class="ceo-chart-card">
+            <h3 class="ceo-chart-title">Students by Level</h3>
+            <div class="ceo-chart-container"><canvas id="ceo-chart-levels"></canvas></div>
+          </div>
+          <div class="ceo-chart-card">
+            <h3 class="ceo-chart-title">Revenue Overview</h3>
+            <div class="ceo-chart-container"><canvas id="ceo-chart-revenue"></canvas></div>
+          </div>
+          <div class="ceo-chart-card">
+            <h3 class="ceo-chart-title">Student In / Out</h3>
+            <div class="ceo-chart-container"><canvas id="ceo-chart-inout"></canvas></div>
+          </div>
+        </div>
+
+        <!-- KPI Progress Cards -->
+        <div class="ceo-kpi-row">
+          <div class="ceo-kpi-card">
+            <h4 class="ceo-kpi-title">Class Completion Rate</h4>
+            <div class="ceo-circular-progress">
+              <canvas id="ceo-kpi-completion" width="140" height="140"></canvas>
+              <div class="ceo-circular-text"><span id="ceo-completion-pct"></span><span></span></div>
+            </div>
+          </div>
+          <div class="ceo-kpi-card">
+            <h4 class="ceo-kpi-title">Homework Completion</h4>
+            <div class="ceo-circular-progress">
+              <canvas id="ceo-kpi-homework" width="140" height="140"></canvas>
+              <div class="ceo-circular-text"><span id="ceo-homework-pct"></span><span></span></div>
+            </div>
+          </div>
+          <div class="ceo-kpi-card">
+            <h4 class="ceo-kpi-title">Coach Performance</h4>
+            <div class="ceo-stars-display" id="ceo-coach-stars" aria-label="Coach rating"></div>
+            <div class="ceo-kpi-sub" id="ceo-coach-rating">4.6 / 5</div>
+          </div>
+          <div class="ceo-kpi-card ceo-kpi-alert">
+            <h4 class="ceo-kpi-title">Pending HR Actions</h4>
+            <div class="ceo-alert-number" id="ceo-hr-pending">0</div>
+            <div class="ceo-alert-label">Needs Attention</div>
+            <button class="ceo-alert-btn" onclick="setPage('coach-mgmt')">View Details</button>
+          </div>
+        </div>
+
+        <!-- Bottom Analytics Row -->
+        <div class="ceo-bottom-row">
+          <div class="ceo-bottom-card">
+             <h3 class="ceo-chart-title">Coach-wise Student Count</h3>
+            <div class="ceo-chart-container"><canvas id="ceo-chart-centers"></canvas></div>
+          </div>
+          <div class="ceo-bottom-card">
+            <h3 class="ceo-chart-title">Upcoming Tournaments</h3>
+            <div class="ceo-tournament-list" id="ceo-tournament-list">
+              <p style="color:var(--ivory-dim);text-align:center;padding:20px;">Loading tournaments...</p>
+            </div>
+          </div>
+          <div class="ceo-bottom-card">
+            <h3 class="ceo-chart-title">Fee Collection Summary</h3>
+            <div class="ceo-chart-container ceo-ring-wrap"><canvas id="ceo-chart-fees"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Footer Ribbon -->
+        <div class="ceo-footer-ribbon">
+          <div class="ceo-ribbon-track">
+            <span class="ceo-ribbon-item">⚡ REAL-TIME INSIGHTS</span>
+            <span class="ceo-ribbon-sep">◆</span>
+            <span class="ceo-ribbon-item">🤖 AI POWERED DECISIONS</span>
+            <span class="ceo-ribbon-sep">◆</span>
+            <span class="ceo-ribbon-item">🔧 SMART AUTOMATION</span>
+            <span class="ceo-ribbon-sep">◆</span>
+            <span class="ceo-ribbon-item">🏆 GROW YOUR CHESS EMPIRE</span>
+            <span class="ceo-ribbon-sep">◆</span>
+            <span class="ceo-ribbon-item">📊 BETTER DATA BETTER FUTURE</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Academy Operations Hub -->
+    <div id="page-ceo-academy-ops" class="page admin-only ceo-only">
+      <div class="ceo-ops-page ceo-page">
+        <!-- Page Header -->
+        <div class="ceo-page-header ceo-ops-header">
+          <div class="ceo-page-head-left">
+            <button type="button" class="ceo-back-btn ceo-ops-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading">
+              <h1 class="ceo-page-title">Academy Operations</h1>
+              <p class="ceo-page-sub">Manage attendance, schedules, batches, and events from one place</p>
+            </div>
+          </div>
+          <div class="ceo-page-head-right ceo-ops-header-right">
+            <div class="ceo-head-stats ceo-ops-stats">
+              <div class="ceo-head-stat ceo-ops-stat">
+                <div class="ceo-head-stat-value ceo-ops-stat-value" id="ceo-ops-total-students">—</div>
+                <div class="ceo-head-stat-label ceo-ops-stat-label">Active Students</div>
+              </div>
+              <div class="ceo-head-stat ceo-ops-stat">
+                <div class="ceo-head-stat-value ceo-ops-stat-value" id="ceo-ops-total-coaches">—</div>
+                <div class="ceo-head-stat-label ceo-ops-stat-label">Active Coaches</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Operation Tabs -->
+        <div class="ceo-ops-tabs-wrap">
+          <div class="ceo-ops-tabs ceo-tabs" role="tablist" aria-label="Academy Operations">
+            <button type="button" class="ceo-ops-tab ceo-tab active" id="ceo-ops-tab-attendance" data-ops-tab="attendance" role="tab" aria-selected="true" aria-controls="ops-panel-attendance" onclick="window.switchOpsTab('attendance', this)">📋 Attendance Manager</button>
+            <button type="button" class="ceo-ops-tab ceo-tab" id="ceo-ops-tab-schedules" data-ops-tab="schedules" role="tab" aria-selected="false" aria-controls="ops-panel-schedules" onclick="window.switchOpsTab('schedules', this)">📅 Schedule Manager</button>
+            <button type="button" class="ceo-ops-tab ceo-tab" id="ceo-ops-tab-batches" data-ops-tab="batches" role="tab" aria-selected="false" aria-controls="ops-panel-batches" onclick="window.switchOpsTab('batches', this)">👥 Batch Manager</button>
+            <button type="button" class="ceo-ops-tab ceo-tab" id="ceo-ops-tab-events" data-ops-tab="events" role="tab" aria-selected="false" aria-controls="ops-panel-events" onclick="window.switchOpsTab('events', this)">🏆 Event Manager</button>
+          </div>
+        </div>
+
+        <!-- Inline Manager Panels: live manager UI is mounted here on first open -->
+        <div class="ceo-ops-panels">
+          <div id="ops-panel-attendance" class="ceo-ops-panel active" role="tabpanel" aria-labelledby="ceo-ops-tab-attendance">
+            <div id="ops-host-attendance" class="ceo-ops-host" data-ops-host="attendance">
+              <div class="ceo-ops-loading"><span class="spinner"></span> Loading Attendance Manager...</div>
+            </div>
+          </div>
+          <div id="ops-panel-schedules" class="ceo-ops-panel" role="tabpanel" aria-labelledby="ceo-ops-tab-schedules">
+            <div id="ops-host-schedules" class="ceo-ops-host" data-ops-host="schedules">
+              <div class="ceo-ops-loading"><span class="spinner"></span> Loading Schedule Manager...</div>
+            </div>
+          </div>
+          <div id="ops-panel-batches" class="ceo-ops-panel" role="tabpanel" aria-labelledby="ceo-ops-tab-batches">
+            <div id="ops-host-batches" class="ceo-ops-host" data-ops-host="batches">
+              <div class="ceo-ops-loading"><span class="spinner"></span> Loading Batch Manager...</div>
+            </div>
+          </div>
+          <div id="ops-panel-events" class="ceo-ops-panel" role="tabpanel" aria-labelledby="ceo-ops-tab-events">
+            <div class="ceo-ops-panel-toolbar">
+              <div>
+                <div class="ceo-ops-panel-title">Event &amp; Tournament Manager</div>
+                <div class="ceo-ops-panel-sub">Create, manage and archive academy events without leaving Academy Operations</div>
+              </div>
+              <div class="ceo-ops-panel-actions">
+                <button type="button" class="btn btn-gold btn-sm" onclick="window.openEventModal && window.openEventModal()">+ Create Event</button>
+              </div>
+            </div>
+            <div id="ops-host-events" class="ceo-ops-host" data-ops-host="events">
+              <div class="ceo-ops-loading"><span class="spinner"></span> Loading Event Manager...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Progress Tracker -->
+    <div id="page-ceo-progress" class="page admin-only ceo-only">
+      <div class="ceo-progress-page ceo-page">
+        <!-- Page Header -->
+        <div class="ceo-page-header ceo-progress-header">
+          <div class="ceo-page-head-left ceo-progress-header-left">
+            <button type="button" class="ceo-back-btn ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading ceo-progress-title">
+              <h1 class="ceo-page-title">Progress Tracker</h1>
+              <p class="ceo-page-sub">Live academy activity log — students, coaches, fees, attendance, homework, batches &amp; events with trends and contributor insights</p>
+            </div>
+          </div>
+          <div class="ceo-page-head-right ceo-progress-header-right">
+            <div class="ceo-head-stats">
+              <div class="ceo-head-stat ceo-progress-stat">
+                <div class="ceo-head-stat-value ceo-progress-stat-value" id="ceo-prog-total">0</div>
+                <div class="ceo-head-stat-label ceo-progress-stat-label">Total Events</div>
+              </div>
+              <div class="ceo-head-stat ceo-progress-stat">
+                <div class="ceo-head-stat-value ceo-progress-stat-value" id="ceo-prog-month">0</div>
+                <div class="ceo-head-stat-label ceo-progress-stat-label">This Month</div>
+              </div>
+              <div class="ceo-head-stat ceo-progress-stat">
+                <div class="ceo-head-stat-value ceo-progress-stat-value" id="ceo-prog-today">0</div>
+                <div class="ceo-head-stat-label ceo-progress-stat-label">Today</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="ceo-toolbar ceo-progress-filters-bar">
+          <div class="ceo-field ceo-progress-filter-group">
+            <label class="ceo-field-label" for="ceo-prog-type-filter">Activity Type</label>
+            <select id="ceo-prog-type-filter" class="ceo-input" onchange="window.ceoProgResetAndRender()">
+              <option value="all">All Activity Types</option>
+              <option value="student">👨‍🎓 Student</option>
+              <option value="coach">👨‍🏫 Coach</option>
+              <option value="payment">💰 Payment / Fee</option>
+              <option value="attendance">📋 Attendance</option>
+              <option value="homework">📚 Homework</option>
+              <option value="batch">👥 Batch</option>
+              <option value="event">🏆 Event</option>
+              <option value="center">🏫 Center</option>
+              <option value="staff">🧑‍💼 Staff / Dept</option>
+            </select>
+          </div>
+          <div class="ceo-field ceo-progress-filter-group">
+            <label class="ceo-field-label" for="ceo-prog-search">Search</label>
+            <input type="text" id="ceo-prog-search" class="ceo-input" placeholder="Search name, action, ID or user..." autocomplete="off" oninput="window.ceoProgOnSearchInput()" onkeydown="window.ceoProgOnSearchKey(event)">
+          </div>
+          <div class="ceo-field ceo-progress-filter-group">
+            <label class="ceo-field-label" for="ceo-prog-date-filter">Date</label>
+            <input type="date" id="ceo-prog-date-filter" class="ceo-input" onchange="window.ceoProgResetAndRender()">
+          </div>
+          <div class="ceo-field ceo-field-action ceo-progress-filter-group">
+            <button type="button" class="btn btn-gold ceo-input-btn" id="ceo-prog-refresh-btn" onclick="window.refreshCeoProgressTracker()">↻ Refresh</button>
+          </div>
+        </div>
+
+        <!-- Summary by Type (click a chip to filter) -->
+        <div class="ceo-progress-summary-row" id="ceo-prog-summary" role="group" aria-label="Activity breakdown by type"></div>
+
+        <!-- Activity analytics -->
+        <div class="ceo-progress-analytics" id="ceo-prog-analytics">
+          <div class="ceo-analytics-card ceo-trend-card">
+            <div class="ceo-analytics-head">
+              <div>
+                <div class="ceo-analytics-title">Activity Trend</div>
+                <div class="ceo-analytics-sub" id="ceo-trend-sub">Last 14 days</div>
+              </div>
+              <div class="ceo-trend-total-wrap">
+                <div class="ceo-trend-total" id="ceo-trend-total">0</div>
+                <div class="ceo-trend-total-label">events · 14d</div>
+              </div>
+            </div>
+            <div class="ceo-trend-chart" id="ceo-trend-chart" role="img" aria-label="Activity for the last 14 days"></div>
+          </div>
+          <div class="ceo-analytics-card">
+            <div class="ceo-analytics-head">
+              <div>
+                <div class="ceo-analytics-title">Top Contributors</div>
+                <div class="ceo-analytics-sub">Who is making changes</div>
+              </div>
+            </div>
+            <div class="ceo-contributor-list" id="ceo-contributors"></div>
+          </div>
+          <div class="ceo-analytics-card">
+            <div class="ceo-analytics-head">
+              <div>
+                <div class="ceo-analytics-title">Top Actions</div>
+                <div class="ceo-analytics-sub">Most frequent operations</div>
+              </div>
+            </div>
+            <div class="ceo-action-list" id="ceo-top-actions"></div>
+          </div>
+        </div>
+
+        <!-- Result status + notices -->
+        <div class="ceo-progress-status" id="ceo-prog-status" aria-live="polite"></div>
+        <div class="ceo-progress-notice" id="ceo-prog-notice" style="display:none;"></div>
+
+        <!-- Progress List -->
+        <div class="ceo-progress-list-wrap">
+          <div id="ceo-progress-list" class="ceo-progress-list">
+            <div class="ceo-progress-empty">
+              <div>📭</div>
+              <div>No recent activity</div>
+              <div>Activity will appear here when students, coaches, fees or other records change.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pagination -->
+        <div class="ceo-progress-pagination" id="ceo-prog-pagination" style="display:none;">
+          <div class="ceo-pagination-size">
+            <label for="ceo-prog-page-size">Rows per page:</label>
+            <select id="ceo-prog-page-size" class="ceo-input" onchange="window.ceoProgSetPageSize(this.value)">
+              <option value="20">20</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+          <div class="ceo-pagination-nav">
+            <button type="button" class="btn btn-outline" onclick="window.ceoProgGoPage(-1)" id="ceo-prog-prev-btn" disabled>← Prev</button>
+            <span id="ceo-prog-page-info" class="ceo-pagination-info">Page 1 of 1</span>
+            <button type="button" class="btn btn-outline" onclick="window.ceoProgGoPage(1)" id="ceo-prog-next-btn">Next →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Centers Management -->
+    <div id="page-ceo-centers" class="page admin-only ceo-only">
+      <div class="ceo-centers-page ceo-page">
+        <!-- Page Header -->
+        <div class="ceo-page-header ceo-centers-header">
+          <div class="ceo-page-head-left ceo-centers-header-left">
+            <button type="button" class="ceo-back-btn ceo-centers-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading ceo-centers-title">
+              <h1 class="ceo-page-title">Center Management</h1>
+              <p class="ceo-page-sub">Manage coaching centers — create, edit, and assign centers to students and coaches</p>
+            </div>
+          </div>
+          <div class="ceo-page-head-right ceo-centers-header-right">
+            <button type="button" class="btn btn-gold ceo-control-btn" onclick="openCenterModal()">
+              <span>➕</span> Add Center
+            </button>
+          </div>
+        </div>
+
+        <!-- Centers Grid -->
+        <div class="ceo-entity-grid ceo-centers-grid" id="ceo-centers-grid">
+          <!-- Centers populated by JS -->
+        </div>
+
+        <!-- Empty State -->
+        <div class="ceo-empty-state ceo-centers-empty" id="ceo-centers-empty" style="display:none;">
+          <div class="ceo-empty-icon">🏫</div>
+          <div class="ceo-empty-title">No centers found</div>
+          <div class="ceo-empty-sub">Click "Add Center" to create your first coaching center</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Modal -->
+    <div class="modal" id="center-modal">
+      <div class="modal-box" style="max-width:500px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="center-modal-title">Add Center</div>
+          <button class="close-btn" onclick="closeModal('center-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="center-modal-id">
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Center Name <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="center-name" placeholder="e.g. Erode, Bhavani, Online" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Center Code <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="center-code" placeholder="e.g. ERO, BHA, ONL" maxlength="10" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;text-transform:uppercase;">
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">City</label>
+          <input type="text" id="center-city" placeholder="e.g. Erode, Chennai" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Address</label>
+          <textarea id="center-address" placeholder="Full address" rows="2" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Phone</label>
+          <input type="tel" id="center-phone" placeholder="+91 98765 43210" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Email</label>
+          <input type="email" id="center-email" placeholder="center@chesskidoo.com" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Status</label>
+          <select id="center-status" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Description</label>
+          <textarea id="center-description" placeholder="Optional description" rows="2" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:24px;border-top:1px solid var(--border);padding-top:16px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('center-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="saveCenter()">Save Center</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Center Modal -->
+    <div class="modal" id="confirm-delete-center-modal">
+      <div class="modal-box" style="max-width:400px;">
+        <div class="modal-title" style="color:var(--danger);">Delete Center</div>
+        <div class="modal-sub" style="margin-bottom:20px;color:var(--ivory-dim);">Are you sure you want to deactivate <strong id="delete-center-name" style="color:var(--ivory)"></strong>? This will set its status to inactive. Students and coaches assigned to this center will need to be reassigned.</div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('confirm-delete-center-modal')">Cancel</button>
+          <button class="btn btn-danger" style="flex:1" onclick="confirmDeleteCenter()">Deactivate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Performance Center (Coach, Student & Center-wise Performance) -->
+    <div id="page-ceo-performance" class="page admin-only ceo-only">
+      <div class="ceo-perf-page ceo-page">
+        <div class="ceo-page-header ceo-perf-header">
+          <div class="ceo-page-head-left ceo-perf-header-left">
+            <button type="button" class="ceo-back-btn ceo-progress-back" onclick="setPage('ceo-dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading">
+              <h1 class="ceo-page-title">Performance Center</h1>
+              <p class="ceo-page-sub">Coach, student &amp; center-wise performance — attendance, homework and admin feedback</p>
+            </div>
+          </div>
+          <div class="ceo-page-head-right ceo-perf-controls">
+            <select id="perf-period" class="ceo-input" onchange="window.renderCeoPerformancePage()" title="Period" aria-label="Period">
+              <option value="30">Last 30 Days</option>
+              <option value="90" selected>Last 90 Days</option>
+              <option value="all">All Time</option>
+            </select>
+            <select id="perf-center" class="ceo-input" onchange="window.renderCeoPerformancePage()" title="Center filter" aria-label="Center filter">
+              <option value="">All Centers</option>
+            </select>
+            <button type="button" class="btn btn-gold ceo-control-btn" onclick="window.refreshCeoPerformancePage()">↻ Refresh</button>
+          </div>
+        </div>
+
+        <div class="ceo-perf-kpis">
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">📋</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Attendance Rate</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-attendance">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-attendance-sub">Period average</div>
+            </div>
+          </div>
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">📚</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Homework Completion</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-homework">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-homework-sub">Submitted vs assigned</div>
+            </div>
+          </div>
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">👨‍🏫</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Avg Coach Score</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-coach">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-coach-sub">Coaches rated</div>
+            </div>
+          </div>
+          <div class="ceo-perf-kpi">
+            <div class="ceo-perf-kpi-icon">👨‍🎓</div>
+            <div>
+              <div class="ceo-perf-kpi-label">Avg Student Score</div>
+              <div class="ceo-perf-kpi-value" id="perf-kpi-student">—</div>
+              <div class="ceo-perf-kpi-sub" id="perf-kpi-student-sub">Students rated</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ceo-tabs ceo-perf-tabs" id="ceo-perf-tabs" role="tablist" aria-label="Performance views">
+          <button type="button" class="ceo-tab ceo-perf-tab active" data-tab="centers" role="tab" aria-selected="true" onclick="window.switchCeoPerfTab('centers')">🏫 Center-wise</button>
+          <button type="button" class="ceo-tab ceo-perf-tab" data-tab="coaches" role="tab" aria-selected="false" onclick="window.switchCeoPerfTab('coaches')">👨‍🏫 Coaches</button>
+          <button type="button" class="ceo-tab ceo-perf-tab" data-tab="students" role="tab" aria-selected="false" onclick="window.switchCeoPerfTab('students')">👨‍🎓 Students</button>
+        </div>
+
+        <div id="ceo-perf-content" class="ceo-perf-content">
+          <div class="ceo-perf-empty">Loading performance data…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Coach Admin Feedback Modal -->
+    <div class="modal" id="coach-feedback-modal">
+      <div class="modal-box" style="max-width:500px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="coach-feedback-title">Coach Feedback</div>
+          <button class="close-btn" onclick="closeModal('coach-feedback-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="cf-coach-id">
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Admin Rating <span style="color:var(--danger)">*</span></label>
+          <select id="cf-rating" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+            <option value="5">★★★★★  5 - Excellent</option>
+            <option value="4">★★★★☆  4 - Good</option>
+            <option value="3">★★★☆☆  3 - Average</option>
+            <option value="2">★★☆☆☆  2 - Below Average</option>
+            <option value="1">★☆☆☆☆  1 - Poor</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Comments</label>
+          <textarea id="cf-comments" rows="3" placeholder="Feedback about this coach's performance..." style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div id="cf-history" style="max-height:180px;overflow-y:auto;margin-bottom:14px;"></div>
+        <div style="display:flex;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('coach-feedback-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="window.saveCoachFeedback()">Save Feedback</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CEO Staff & Departments (also available to admin / master) -->
+    <div id="page-ceo-staff" class="page admin-only">
+      <div class="ceo-staff-page ceo-page">
+        <div class="ceo-page-header ceo-staff-header">
+          <div class="ceo-page-head-left ceo-perf-header-left">
+            <button type="button" class="ceo-back-btn ceo-progress-back" onclick="setPage(document.body.classList.contains('ceo-mode') ? 'ceo-dash' : 'dash')">← Back to Dashboard</button>
+            <div class="ceo-page-heading">
+              <h1 class="ceo-page-title">Staff &amp; Departments</h1>
+              <p class="ceo-page-sub">Manage employees and departments — add or remove staff for Development, Social Media, Marketing and more</p>
+            </div>
+          </div>
+          <div class="ceo-page-head-right ceo-staff-header-actions">
+            <button type="button" class="btn btn-outline ceo-control-btn" onclick="window.openDepartmentModal()">＋ Department</button>
+            <button type="button" class="btn btn-gold ceo-control-btn" onclick="window.openStaffModal()">＋ Add Employee</button>
+          </div>
+        </div>
+
+        <div class="ceo-staff-section">
+          <div class="ceo-staff-section-title">Departments <span class="ceo-count-pill" id="dept-count-badge">0</span></div>
+          <div class="ceo-entity-grid ceo-dept-grid" id="ceo-dept-grid"></div>
+        </div>
+
+        <div class="ceo-staff-section">
+          <div class="ceo-staff-section-title-row">
+            <div class="ceo-staff-section-title">Employees <span class="ceo-count-pill" id="staff-count-badge">0</span></div>
+            <div class="ceo-toolbar ceo-toolbar-inline ceo-staff-filters">
+              <select id="staff-dept-filter" class="ceo-input" onchange="window.renderCeoStaffTable()" aria-label="Filter by department">
+                <option value="">All Departments</option>
+              </select>
+              <select id="staff-status-filter" class="ceo-input" onchange="window.renderCeoStaffTable()" aria-label="Filter by status">
+                <option value="">All Status</option>
+                <option value="active">Active</option>
+                <option value="on_leave">On Leave</option>
+                <option value="inactive">Inactive</option>
+              </select>
+              <input type="text" id="staff-search" class="ceo-input" placeholder="Search name, emp ID, role..." oninput="window.renderCeoStaffTable()" aria-label="Search employees">
+            </div>
+          </div>
+          <div class="ceo-staff-table-wrap">
+            <table class="ceo-perf-table" id="ceo-staff-table">
+              <thead>
+                <tr>
+                  <th>Emp ID</th>
+                  <th>Name</th>
+                  <th>Designation</th>
+                  <th>Department</th>
+                  <th>Contact</th>
+                  <th>Salary</th>
+                  <th>Joined</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ceo-staff-tbody">
+                <tr><td colspan="9" style="text-align:center;padding:30px;color:#94a3b8;">Loading employees…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Department Modal -->
+    <div class="modal" id="department-modal">
+      <div class="modal-box" style="max-width:460px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="department-modal-title">Add Department</div>
+          <button class="close-btn" onclick="closeModal('department-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="dept-modal-id">
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Department Name <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="dept-name" placeholder="e.g. Development, Social Media, Marketing" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Description</label>
+          <textarea id="dept-description" rows="2" placeholder="What this department handles..." style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:block;font-size:11px;text-transform:uppercase;color:var(--ivory-dim);margin-bottom:4px;letter-spacing:0.5px;">Status</label>
+          <select id="dept-status" style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;">
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('department-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="window.saveDepartment()">Save Department</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Staff (Employee) Modal -->
+    <div class="modal" id="staff-modal">
+      <div class="modal-box" style="max-width:620px;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;">
+          <div class="modal-title" id="staff-modal-title">Add Employee</div>
+          <button class="close-btn" onclick="closeModal('staff-modal')" style="background:none;border:none;color:var(--ivory);font-size:24px;cursor:pointer;">&times;</button>
+        </div>
+        <input type="hidden" id="staff-modal-id">
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Full Name <span style="color:var(--danger)">*</span></label>
+            <input type="text" id="staff-name" placeholder="e.g. Arun Kumar">
+          </div>
+          <div class="form-group">
+            <label>Employee ID</label>
+            <input type="text" id="staff-emp-id" readonly placeholder="Auto-generated (EMP-XXX)" style="opacity:0.8;">
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" id="staff-email" placeholder="name@chesskidoo.com">
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input type="tel" id="staff-phone" placeholder="10-digit phone">
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Department</label>
+            <select id="staff-department">
+              <option value="">Select Department</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Designation / Role</label>
+            <input type="text" id="staff-designation" list="designation-options" placeholder="e.g. Coach, Developer, Social Media Manager">
+            <datalist id="designation-options">
+              <option value="Coach"></option>
+              <option value="Developer"></option>
+              <option value="Social Media Manager"></option>
+              <option value="Marketing Executive"></option>
+              <option value="Content Writer"></option>
+              <option value="Designer"></option>
+              <option value="Administrator"></option>
+              <option value="HR"></option>
+              <option value="Finance"></option>
+            </datalist>
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Salary (₹ / month)</label>
+            <input type="number" id="staff-salary" min="0" placeholder="e.g. 25000">
+          </div>
+          <div class="form-group">
+            <label>Join Date</label>
+            <input type="date" id="staff-join-date">
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-group">
+            <label>Status</label>
+            <select id="staff-status">
+              <option value="active">Active</option>
+              <option value="on_leave">On Leave</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Linked Coach Profile (for coaches)</label>
+            <select id="staff-linked-coach">
+              <option value="">None</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:12px;">
+          <label>Notes</label>
+          <textarea id="staff-notes" rows="2" placeholder="Optional notes..." style="width:100%;padding:10px 12px;background:var(--bg3);border:1px solid var(--border);color:var(--ivory);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;"></textarea>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--ivory-dim);">
+          <input type="checkbox" id="staff-is-coach">
+          <label for="staff-is-coach" style="cursor:pointer;">This employee is also a coach (kept in both staff &amp; coach records)</label>
+        </div>
+        <div style="display:flex;gap:10px;border-top:1px solid var(--border);padding-top:14px;margin-top:16px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('staff-modal')">Cancel</button>
+          <button class="btn btn-gold" style="flex:1" onclick="window.saveStaff()">Save Employee</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Department Modal -->
+    <div class="modal" id="confirm-delete-department-modal">
+      <div class="modal-box" style="max-width:400px;">
+        <div class="modal-title" style="color:var(--danger);">Deactivate Department</div>
+        <div class="modal-sub" style="margin-bottom:20px;color:var(--ivory-dim);">Are you sure you want to deactivate <strong id="delete-dept-name" style="color:var(--ivory)"></strong>? It will be marked inactive; existing employees stay linked.</div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('confirm-delete-department-modal')">Cancel</button>
+          <button class="btn btn-danger" style="flex:1" onclick="window.confirmDeleteDepartment()">Deactivate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Deactivate Staff Modal -->
+    <div class="modal" id="confirm-delete-staff-modal">
+      <div class="modal-box" style="max-width:400px;">
+        <div class="modal-title" style="color:var(--danger);">Deactivate Employee</div>
+        <div class="modal-sub" style="margin-bottom:20px;color:var(--ivory-dim);">Are you sure you want to deactivate <strong id="delete-staff-name" style="color:var(--ivory)"></strong>? They will be marked inactive but their record stays in the database.</div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-outline" style="flex:1" onclick="closeModal('confirm-delete-staff-modal')">Cancel</button>
+          <button class="btn btn-danger" style="flex:1" onclick="window.confirmDeleteStaff()">Deactivate</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Students -->
       <div id="page-stud" class="page admin-only">
        <div class="coach-shell">
@@ -713,12 +1468,16 @@
                     <option value="Skipped">Not Active (fee ₹0)</option>
                   </select>
 
-                 <select id="f-learning-mode" onchange="renderStudents()" style="flex:1; min-width:110px; padding:8px 10px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:6px; font-size:13px;">
-                   <option value="">All Modes</option>
-                   <option value="online">Online</option>
-                   <option value="offline">Offline</option>
-                 </select>
-               </div>
+                  <select id="f-learning-mode" onchange="renderStudents()" style="flex:1; min-width:110px; padding:8px 10px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:6px; font-size:13px;">
+                    <option value="">All Modes</option>
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                  </select>
+
+                  <select id="f-center" onchange="renderStudents()" style="flex:1; min-width:130px; padding:8px 10px; background:var(--bg3); border:1px solid var(--border); color:var(--ivory); border-radius:6px; font-size:13px;">
+                    <option value="">All Centers</option>
+                  </select>
+                </div>
 
                <!-- Second Row: Advanced Filters and Actions -->
                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%; border-top:1px solid rgba(255,255,255,0.05); padding-top:10px;">
@@ -931,7 +1690,7 @@
              <!-- Stats populated by JS -->
            </div>
            
-           <div style="display:flex;gap:12px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap">
+           <div class="att-actions" style="display:flex;gap:12px;margin-bottom:16px;justify-content:space-between;flex-wrap:wrap">
 <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn btn-outline-grey" onclick="markAllPresent()">✅ Mark All Present</button>
                 <button class="btn btn-outline-grey" onclick="markAllAbsent()">❌ Mark All Absent</button>
@@ -969,10 +1728,41 @@
             </div>
            <p style="color:var(--ivory-dim); font-size: 14px; max-width: 720px; line-height: 1.6; margin-bottom: 6px;">
              Assign chess homework to an individual student, a batch, or all active students. Parents see only the homework that applies to their child.
-           </p>
-         </div>
+            </p>
+          </div>
 
-         <div class="coach-section-block">
+          <!-- Homework Count Overview -->
+          <div class="coach-section-block" style="margin-bottom: 24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+              <div>
+                <h3 style="color:var(--gold); margin:0 0 6px 0; font-family:var(--font-head); font-size:18px;">Homework Count Overview</h3>
+                <p style="margin:0; color:var(--ivory-dim); font-size:12px;">Quick snapshot of homework assignments by status.</p>
+              </div>
+              <button class="btn btn-gold btn-sm" onclick="openHomeworkCountModal()">
+                <span class="ico">🔍</span> Filter by Coach & Date
+              </button>
+            </div>
+            <div id="homework-count-stats" style="display:flex; gap:16px; flex-wrap:wrap;">
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Total Assignments</div>
+                <div id="hw-count-total" style="font-size:32px; font-weight:800; color:var(--ivory);">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Active</div>
+                <div id="hw-count-active" style="font-size:32px; font-weight:800; color:#2ecc71;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Completed</div>
+                <div id="hw-count-completed" style="font-size:32px; font-weight:800; color:#4ade80;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Archived</div>
+                <div id="hw-count-archived" style="font-size:32px; font-weight:800; color:#64748b;">0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="coach-section-block">
           <div class="tabs-nav" style="margin-bottom: 24px;">
             <button class="tab-link active" onclick="switchHomeworkTab('hw-assign')" id="btn-hw-assign">Assign & Review</button>
             <button class="tab-link" onclick="switchHomeworkTab('hw-submissions')" id="btn-hw-submissions">Submissions</button>
@@ -1080,10 +1870,41 @@
               </div>
               <div id="homework-batch-preview-list" class="resource-grid">
                 <div class="loading-state"><span class="spinner"></span> Select a batch to preview homework</div>
+           </div>
+          </div>
+
+          <!-- Homework Count Overview -->
+          <div class="coach-section-block" style="margin-bottom: 24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+              <div>
+                <h3 style="color:var(--gold); margin:0 0 6px 0; font-family:var(--font-head); font-size:18px;">Homework Count Overview</h3>
+                <p style="margin:0; color:var(--ivory-dim); font-size:12px;">Quick snapshot of homework assignments by status.</p>
+              </div>
+              <button class="btn btn-gold btn-sm" onclick="openHomeworkCountModal()">
+                <span class="ico">🔍</span> Filter by Coach & Date
+              </button>
+            </div>
+            <div id="homework-count-stats" style="display:flex; gap:16px; flex-wrap:wrap;">
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Total Assignments</div>
+                <div id="hw-count-total" style="font-size:32px; font-weight:800; color:var(--ivory);">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Active</div>
+                <div id="hw-count-active" style="font-size:32px; font-weight:800; color:#2ecc71;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Completed</div>
+                <div id="hw-count-completed" style="font-size:32px; font-weight:800; color:#4ade80;">0</div>
+              </div>
+              <div class="card" style="flex:1; min-width:180px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+                <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Archived</div>
+                <div id="hw-count-archived" style="font-size:32px; font-weight:800; color:#64748b;">0</div>
               </div>
             </div>
+          </div>
 
-            <div class="coach-section-block">
+          <div class="coach-section-block">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
                   <h3 style="color:var(--gold); margin:0 0 4px 0; font-family:var(--font-head); font-size:18px;">Student Topic Progress</h3>
@@ -1100,6 +1921,37 @@
                 <div class="empty-state"><span class="empty-icon">👤</span><p>Select a student to view progress.</p></div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Homework Count Filter Modal -->
+    <div id="homework-count-modal" style="display:none; position:fixed; z-index:10000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px);">
+      <div style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:var(--surface); border:1px solid var(--border); border-radius:12px; width:90%; max-width:560px; max-height:90vh; overflow-y:auto; box-shadow:var(--shadow-amber); padding:24px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+          <h3 style="margin:0; color:var(--gold); font-family:var(--font-head);">📊 Homework Count by Coach & Date</h3>
+          <button class="btn btn-outline btn-sm" onclick="closeHomeworkCountModal()" style="padding:6px 12px; font-size:14px;">✕ Close</button>
+        </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px;">
+          <div style="flex:1; min-width:220px; display:flex; flex-direction:column; gap:6px;">
+            <label style="font-size:12px; color:var(--ivory-dim); font-weight:600;">Select Coach</label>
+            <select id="homework-count-coach-filter" class="input-field" style="min-width:220px;">
+              <option value="">All Coaches</option>
+            </select>
+          </div>
+          <div style="flex:1; min-width:220px; display:flex; flex-direction:column; gap:6px;">
+            <label style="font-size:12px; color:var(--ivory-dim); font-weight:600;">Select Date</label>
+            <input type="date" id="homework-count-date-filter" class="input-field">
+          </div>
+          <button class="btn btn-gold btn-sm" onclick="renderHomeworkCountByFilter()" style="align-self:flex-end; padding:8px 20px;">
+            <span class="ico">🔍</span> Show Count
+          </button>
+        </div>
+        <div id="homework-count-result" style="padding:16px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; min-height:140px;">
+          <div style="text-align:center; padding:30px 10px;">
+            <span class="empty-icon" style="font-size:32px; display:block; margin-bottom:8px;">📭</span>
+            <p style="color:var(--ivory-dim); font-size:13px; margin:0;">Select a coach and/or date, then click "Show Count".</p>
           </div>
         </div>
       </div>
@@ -2821,7 +3673,7 @@
 
     <!-- Student Schedule Manager -->
       <div id="page-schedules" class="page admin-only">
-      <div style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0.02) 100%); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 28px; margin-bottom: 24px; position: relative; overflow: hidden; box-shadow: var(--shadow);">
+      <div class="sch-hero" style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0.02) 100%); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 28px; margin-bottom: 24px; position: relative; overflow: hidden; box-shadow: var(--shadow);">
         <div style="position: absolute; top: -20px; right: -20px; font-size: 120px; opacity: 0.04; pointer-events: none; font-family: sans-serif;">🗓️</div>
         <h2 style="color:var(--gold); margin-bottom: 8px; font-family:var(--font-head); font-size: 26px; display: flex; align-items: center; gap: 10px;">
           <span>🗓️</span> Student Schedule Manager
@@ -3771,9 +4623,18 @@
       </div>
       <div class="form-group">
         <label>Learning Mode</label>
-        <select id="m-learning-mode">
+        <select id="m-learning-mode" onchange="toggleCenterRequired(this.value)">
           <option value="offline">Offline Student</option>
           <option value="online">Online Student</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="modal-grid" style="margin-top: 12px;">
+      <div class="form-group">
+        <label>Center</label>
+        <select id="m-center">
+          <option value="">Select Center (Optional)</option>
         </select>
       </div>
     </div>
@@ -3788,7 +4649,6 @@
         <input type="text" id="m-chesscom" placeholder="e.g. hikaru">
       </div>
     </div>
-
 
 
      <div class="modal-grid" style="margin-top: 12px;">
@@ -3946,8 +4806,17 @@
         </select>
       </div>
       <div class="form-group">
+        <label>Center</label>
+        <select id="e-center">
+          <option value="">Select Center</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="modal-grid" style="margin-top: 12px;">
+      <div class="form-group">
         <label>Learning Mode</label>
-        <select id="e-learning-mode">
+        <select id="e-learning-mode" onchange="toggleCenterRequiredEdit(this.value)">
           <option value="offline">Offline Student</option>
           <option value="online">Online Student</option>
         </select>
@@ -5026,33 +5895,33 @@
 
    <!-- PDF libraries loaded dynamically in reporting.js -->
 
-      <script defer src="/lms/js/telemetry.js?v=1.0" charset="utf-8"></script>
-      <script defer src="/lms/js/productivity.js?v=1.2&t=20260601c" charset="utf-8"></script>
-      <script defer src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
-      <script defer src="/lms/js/access.js?v=1.9&t=20260730b"></script>
-      <script defer src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
-      <script defer src="/lms/scripts.js?v=20261011a" charset="utf-8"></script>
-      <script defer src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
-      <script defer src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
-      <script defer src="/lms/js/expenditures.js?v=1.1&t=20260601d" charset="utf-8"></script>
-      <script defer src="/lms/js/calculator.js?v=1.0" charset="utf-8"></script>
-      <script defer src="/lms/js/study-pgn.js?v=1.0" charset="utf-8"></script>
-      <script defer src="/lms/js/game-review.js?v=1.0" charset="utf-8"></script>
-      <script defer src="/lms/js/report-card.js?v=1.0" charset="utf-8"></script>
-      <script defer src="/lms/js/reporting.js?v=v13&t=20260602c" charset="utf-8"></script>
-      <script defer src="/lms/js/ai-assistant.js?v=v4&t=20260601" charset="utf-8"></script>
-      <script defer src="/lms/js/auth.js?v=v5&t=20260730a" charset="utf-8"></script>
-      <script defer src="/lms/js/router.js?v=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/main.js?v=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/chessboard.js?v=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/admin.js?v=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/student.js?v=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/coach.js?v=20260817" charset="utf-8"></script>
-      <script defer src="/lms/js/batch-passwords.js" charset="utf-8"></script>
-      <script defer src="/lms/js/encryption.js?v=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/scripts_patch.js?v=2.3&t=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/automation.js?v=3.9&t=20260529" charset="utf-8"></script>
-      <script defer src="/lms/js/schedule.js?v=2.2&t=20260817" charset="utf-8"></script>
+      <script src="/lms/js/telemetry.js?v=1.0" charset="utf-8"></script>
+      <script src="/lms/js/productivity.js?v=1.2&t=20260601c" charset="utf-8"></script>
+      <script src="/lms/js/tournaments.js?v=1.3&t=20260611a" charset="utf-8"></script>
+      <script src="/lms/js/access.js?v=1.9&t=20260730b"></script>
+      <script src="/lms/js/tom-brain.js?v=1.0&t=20260601" charset="utf-8"></script>
+      <script src="/lms/scripts.js?v=20261221c" charset="utf-8"></script>
+      <script src="/lms/js/chess-api.js?v=2.2&t=20260711_chesscom_edge"></script>
+      <script src="/lms/js/homework.js?v=2.0&t=20261011" charset="utf-8"></script>
+      <script src="/lms/js/expenditures.js?v=1.2&t=20261221a" charset="utf-8"></script>
+      <script src="/lms/js/calculator.js?v=1.0" charset="utf-8"></script>
+      <script src="/lms/js/study-pgn.js?v=1.0" charset="utf-8"></script>
+      <script src="/lms/js/game-review.js?v=1.0" charset="utf-8"></script>
+      <script src="/lms/js/report-card.js?v=1.0" charset="utf-8"></script>
+      <script src="/lms/js/reporting.js?v=v14&t=20261207a" charset="utf-8"></script>
+      <script src="/lms/js/ai-assistant.js?v=v4&t=20260601" charset="utf-8"></script>
+      <script src="/lms/js/auth.js?v=v6&t=20261218a" charset="utf-8"></script>
+      <script src="/lms/js/router.js?v=20260529" charset="utf-8"></script>
+      <script src="/lms/js/main.js?v=20260529" charset="utf-8"></script>
+      <script src="/lms/js/chessboard.js?v=20260529" charset="utf-8"></script>
+      <script src="/lms/js/admin.js?v=20260529" charset="utf-8"></script>
+      <script src="/lms/js/student.js?v=20260529" charset="utf-8"></script>
+      <script src="/lms/js/coach.js?v=20260817" charset="utf-8"></script>
+      <script src="/lms/js/batch-passwords.js" charset="utf-8"></script>
+      <script src="/lms/js/encryption.js?v=20260529" charset="utf-8"></script>
+      <script src="/lms/js/scripts_patch.js?v=2.3&t=20260529" charset="utf-8"></script>
+      <script src="/lms/js/automation.js?v=4.0&t=20261207a" charset="utf-8"></script>
+      <script src="/lms/js/schedule.js?v=2.3&t=20261219a" charset="utf-8"></script>
  
       <script defer src="/lms/js/attendance_extension.js?v=2.0&t=20261011" charset="utf-8"></script>
 
@@ -5493,18 +6362,22 @@
           </div>
         </div>
 
-  <div class="modal" id="clock-picker-modal" style="display:none;">
-    <div class="modal-box" style="max-width:360px; width:92%; margin:0 auto;">
-      <div class="modal-title">Select Time</div>
-      <div id="clock-picker-display" style="font-size:28px; font-weight:800; color:var(--gold); text-align:center; margin:16px 0;">--:--</div>
-      <div id="clock-picker-clock" style="position:relative; width:260px; height:260px; margin:0 auto 16px; background:var(--bg2); border-radius:50%; border:2px solid var(--border); touch-action:none;"></div>
-      <div style="display:flex; justify-content:center; gap:10px; margin-bottom:16px;">
-        <button class="btn btn-outline btn-sm" id="clock-am-btn" onclick="window.setClockAmPm('AM')">AM</button>
-        <button class="btn btn-outline btn-sm" id="clock-pm-btn" onclick="window.setClockAmPm('PM')">PM</button>
+  <div class="modal" id="clock-picker-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="clock-picker-title">
+    <div class="modal-box clock-picker-box">
+      <div class="modal-title" id="clock-picker-title">Select Time</div>
+      <div id="clock-picker-display" class="clock-picker-display" aria-live="polite">--:--</div>
+      <div class="clock-picker-hint-row">
+        <span id="clock-picker-hint" class="clock-picker-hint">Tap an hour</span>
+        <button type="button" id="clock-picker-back" class="clock-picker-back" onclick="window.clockPickerBackToHour()" style="display:none;">← Change hour</button>
       </div>
-      <div style="display:flex; justify-content:flex-end; gap:10px;">
-        <button class="btn btn-outline-grey" onclick="window.closeClockPicker()">Cancel</button>
-        <button class="btn btn-gold" onclick="window.confirmClockPicker()">Confirm</button>
+      <div id="clock-picker-clock" class="clock-picker-face" role="group" aria-label="Select hour"></div>
+      <div class="clock-picker-ampm">
+        <button type="button" class="btn btn-outline btn-sm clock-ampm-btn" id="clock-am-btn" onclick="window.setClockAmPm('AM')" aria-pressed="false">AM</button>
+        <button type="button" class="btn btn-outline btn-sm clock-ampm-btn" id="clock-pm-btn" onclick="window.setClockAmPm('PM')" aria-pressed="true">PM</button>
+      </div>
+      <div class="clock-picker-footer">
+        <button type="button" class="btn btn-outline-grey" onclick="window.closeClockPicker()">Cancel</button>
+        <button type="button" class="btn btn-gold" onclick="window.confirmClockPicker()">Confirm</button>
       </div>
     </div>
   </div>
@@ -5513,7 +6386,9 @@
     (function() {
       const clockModal = document.getElementById('clock-picker-modal');
       const clockDisplay = document.getElementById('clock-picker-display');
+      const clockHint = document.getElementById('clock-picker-hint');
       const clockFace = document.getElementById('clock-picker-clock');
+      const backBtn = document.getElementById('clock-picker-back');
       const amBtn = document.getElementById('clock-am-btn');
       const pmBtn = document.getElementById('clock-pm-btn');
 
@@ -5522,158 +6397,122 @@
       let selectedMinute = '00';
       let selectedAmPm = 'PM';
       let mode = 'hour';
+      let pickerOpener = null;
 
-      const renderClock = () => {
-        const minuteGrid = document.getElementById('clock-picker-minute-grid');
-        clockFace.innerHTML = '';
-        if (minuteGrid) minuteGrid.innerHTML = '';
-        const radius = 110;
-        const centerX = 130;
-        const centerY = 130;
-
-        if (mode === 'hour') {
-          for (let h = 1; h <= 12; h++) {
-            const angle = ((h % 12) * 30 - 90) * (Math.PI / 180);
-            const x = centerX + radius * Math.cos(angle);
-            const y = centerY + radius * Math.sin(angle);
-            const btn = document.createElement('button');
-            btn.textContent = h;
-            btn.style.cssText = 'position:absolute; left:' + (x - 18) + 'px; top:' + (y - 18) + 'px; width:36px; height:36px; border-radius:50%; border:2px solid var(--border); background:var(--surface); color:var(--ivory); font-weight:700; cursor:pointer; font-size:14px; display:flex; align-items:center; justify-content:center;';
-            if (selectedHour === h) {
-              btn.style.background = 'var(--gold)';
-              btn.style.color = '#000';
-              btn.style.borderColor = 'var(--gold)';
-            }
-            btn.onclick = () => {
-              selectedHour = h;
-              mode = 'minute';
-              renderClock();
-              updateDisplay();
-            };
-            clockFace.appendChild(btn);
-          }
-          if (minuteGrid) minuteGrid.style.display = 'none';
-          clockFace.style.display = 'block';
-        } else if (mode === 'minute') {
-          if (minuteGrid) minuteGrid.style.display = 'none';
-          clockFace.style.display = 'block';
-          const outerRadius = 118;
-          const innerRadius = 92;
-          const fiveMinMarks = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-          fiveMinMarks.forEach((m) => {
-            const angle = (m * 6 - 90) * (Math.PI / 180);
-            const x = centerX + outerRadius * Math.cos(angle);
-            const y = centerY + outerRadius * Math.sin(angle);
-            const btn = document.createElement('button');
-            btn.textContent = String(m).padStart(2, '0');
-            btn.style.cssText = 'position:absolute; left:' + (x - 20) + 'px; top:' + (y - 14) + 'px; height:28px; min-width:28px; padding:0 4px; border-radius:14px; border:2px solid var(--border); background:var(--surface); color:var(--ivory); font-weight:700; cursor:pointer; font-size:11px; font-family:var(--font-mono); display:flex; align-items:center; justify-content:center;';
-            if (selectedMinute === String(m).padStart(2, '0')) {
-              btn.style.background = 'var(--gold)';
-              btn.style.color = '#000';
-              btn.style.borderColor = 'var(--gold)';
-            }
-            btn.onclick = () => {
-              selectedMinute = String(m).padStart(2, '0');
-              mode = 'ampm';
-              updateDisplay();
-              renderClock();
-            };
-            clockFace.appendChild(btn);
-          });
-          const pointer = document.createElement('div');
-          pointer.id = 'clock-minute-pointer';
-          const mAngle = (parseInt(selectedMinute, 10) * 6 - 90) * (Math.PI / 180);
-          const px = centerX + (innerRadius - 10) * Math.cos(mAngle);
-          const py = centerY + (innerRadius - 10) * Math.sin(mAngle);
-          pointer.style.cssText = 'position:absolute; left:' + (px - 10) + 'px; top:' + (py - 10) + 'px; width:20px; height:20px; border-radius:50%; background:var(--gold); border:2px solid #000; box-shadow:0 2px 6px rgba(0,0,0,0.35); pointer-events:none;';
-          clockFace.appendChild(pointer);
-        } else {
-          if (minuteGrid) minuteGrid.style.display = 'none';
-          clockFace.style.display = 'block';
-          for (let h = 1; h <= 12; h++) {
-            const angle = ((h % 12) * 30 - 90) * (Math.PI / 180);
-            const x = centerX + radius * Math.cos(angle);
-            const y = centerY + radius * Math.sin(angle);
-            const btn = document.createElement('button');
-            btn.textContent = h;
-            btn.style.cssText = 'position:absolute; left:' + (x - 18) + 'px; top:' + (y - 18) + 'px; width:36px; height:36px; border-radius:50%; border:2px solid var(--border); background:var(--surface); color:var(--ivory); font-weight:700; cursor:pointer; font-size:14px; display:flex; align-items:center; justify-content:center;';
-            if (selectedHour === h) {
-              btn.style.background = 'var(--gold)';
-              btn.style.color = '#000';
-              btn.style.borderColor = 'var(--gold)';
-            }
-            btn.onclick = () => {
-              selectedHour = h;
-              mode = 'minute';
-              renderClock();
-              updateDisplay();
-            };
-            clockFace.appendChild(btn);
-          }
-        }
-      };
+      const pad2 = (n) => String(n).padStart(2, '0');
 
       const updateDisplay = () => {
-        if (selectedHour && selectedMinute) {
-          clockDisplay.textContent = selectedHour + ':' + selectedMinute + ' ' + selectedAmPm;
-        } else if (selectedHour) {
-          clockDisplay.textContent = selectedHour + ':-- ' + selectedAmPm;
+        if (selectedHour != null) {
+          clockDisplay.textContent = `${selectedHour}:${selectedMinute} ${selectedAmPm}`;
         } else {
           clockDisplay.textContent = '--:--';
         }
       };
 
       const updateAmPmButtons = () => {
-        if (selectedAmPm === 'AM') {
-          amBtn.style.background = 'var(--gold)';
-          amBtn.style.color = '#000';
-          pmBtn.style.background = 'var(--bg3)';
-          pmBtn.style.color = 'var(--ivory)';
+        [[amBtn, 'AM'], [pmBtn, 'PM']].forEach(([btn, val]) => {
+          if (!btn) return;
+          const active = selectedAmPm === val;
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      };
+
+      const focusSelectedFaceButton = () => {
+        requestAnimationFrame(() => {
+          const target = clockFace.querySelector('.is-selected') || clockFace.querySelector('button');
+          if (target) target.focus({ preventScroll: true });
+        });
+      };
+
+      const makeFaceButton = (label, angleDeg, radius, selected, ariaLabel, onClick, extraClass) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'clock-face-btn' + (extraClass ? ' ' + extraClass : '') + (selected ? ' is-selected' : '');
+        btn.textContent = label;
+        btn.setAttribute('aria-label', ariaLabel);
+        btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        const rad = (angleDeg - 90) * Math.PI / 180;
+        btn.style.left = `calc(50% + ${(Math.cos(rad) * radius).toFixed(2)}px)`;
+        btn.style.top = `calc(50% + ${(Math.sin(rad) * radius).toFixed(2)}px)`;
+        btn.addEventListener('click', onClick);
+        return btn;
+      };
+
+      const markSelected = (selector, attr, value) => {
+        clockFace.querySelectorAll(selector).forEach((btn) => {
+          const active = btn.dataset[attr] === value;
+          btn.classList.toggle('is-selected', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      };
+
+      const selectHour = (h) => {
+        selectedHour = h;
+        mode = 'minute';
+        updateDisplay();
+        renderClock();
+        focusSelectedFaceButton();
+      };
+
+      const selectMinute = (m) => {
+        selectedMinute = pad2(m);
+        markSelected('.clock-face-btn.is-minute', 'minute', selectedMinute);
+        updateDisplay();
+      };
+
+      const renderClock = () => {
+        clockFace.innerHTML = '';
+        const isHourMode = mode !== 'minute';
+        const radius = isHourMode ? 96 : 94;
+
+        if (isHourMode) {
+          for (let h = 1; h <= 12; h++) {
+            const btn = makeFaceButton(
+              String(h),
+              (h % 12) * 30,
+              radius,
+              selectedHour === h,
+              `Hour ${h}`,
+              () => selectHour(h)
+            );
+            btn.dataset.hour = String(h);
+            clockFace.appendChild(btn);
+          }
+          clockHint.textContent = selectedHour == null ? 'Tap an hour' : 'Tap an hour to change';
+          if (backBtn) backBtn.style.display = 'none';
+          clockFace.setAttribute('aria-label', 'Select hour');
         } else {
-          pmBtn.style.background = 'var(--gold)';
-          pmBtn.style.color = '#000';
-          amBtn.style.background = 'var(--bg3)';
-          amBtn.style.color = 'var(--ivory)';
+          for (let m = 0; m < 60; m += 5) {
+            const label = pad2(m);
+            const btn = makeFaceButton(
+              label,
+              m * 6,
+              radius,
+              selectedMinute === label,
+              `Minute ${label}`,
+              () => selectMinute(m),
+              'is-minute'
+            );
+            btn.dataset.minute = label;
+            clockFace.appendChild(btn);
+          }
+          clockHint.textContent = 'Tap minutes (5-minute steps)';
+          if (backBtn) backBtn.style.display = '';
+          clockFace.setAttribute('aria-label', 'Select minutes');
         }
       };
 
-      const getMinuteFromPoint = (clientX, clientY) => {
-        const rect = clockFace.getBoundingClientRect();
-        const x = clientX - (rect.left + rect.width / 2);
-        const y = clientY - (rect.top + rect.height / 2);
-        let angle = Math.atan2(y, x) * (180 / Math.PI) + 90;
-        if (angle < 0) angle += 360;
-        const minute = Math.round(angle / 6) % 60;
-        return String(minute).padStart(2, '0');
-      };
-
-      const handleMinutePointerMove = (clientX, clientY) => {
-        if (mode !== 'minute') return;
-        selectedMinute = getMinuteFromPoint(clientX, clientY);
-        updateDisplay();
+      // Exposed for the inline "Change hour" button; minutes only change on click.
+      window.clockPickerBackToHour = function() {
+        mode = 'hour';
         renderClock();
+        focusSelectedFaceButton();
       };
-
-      clockFace.addEventListener('pointerdown', (ev) => {
-        if (mode !== 'minute') return;
-        clockFace.setPointerCapture(ev.pointerId);
-        handleMinutePointerMove(ev.clientX, ev.clientY);
-      });
-      clockFace.addEventListener('pointermove', (ev) => {
-        if (mode !== 'minute') return;
-        handleMinutePointerMove(ev.clientX, ev.clientY);
-      });
-      clockFace.addEventListener('pointerup', (ev) => {
-        if (mode !== 'minute') return;
-        clockFace.releasePointerCapture(ev.pointerId);
-        selectedMinute = getMinuteFromPoint(ev.clientX, ev.clientY);
-        mode = 'ampm';
-        updateDisplay();
-        renderClock();
-      });
 
       window.openClockPicker = function(pickerType) {
         currentPicker = pickerType;
+        pickerOpener = document.activeElement && typeof document.activeElement.focus === 'function' ? document.activeElement : null;
         selectedHour = null;
         selectedMinute = '00';
         selectedAmPm = 'PM';
@@ -5682,6 +6521,7 @@
         updateAmPmButtons();
         renderClock();
         clockModal.style.display = 'flex';
+        focusSelectedFaceButton();
       };
 
       window.setClockAmPm = function(val) {
@@ -5693,10 +6533,14 @@
       window.closeClockPicker = function() {
         clockModal.style.display = 'none';
         currentPicker = null;
+        if (pickerOpener && document.contains(pickerOpener)) {
+          try { pickerOpener.focus({ preventScroll: true }); } catch (_) {}
+        }
+        pickerOpener = null;
       };
 
       window.confirmClockPicker = function() {
-        if (!selectedHour || !selectedMinute) {
+        if (selectedHour == null || !selectedMinute) {
           alert('Please select hour and minute');
           return;
         }
@@ -5723,14 +6567,12 @@
         window.closeClockPicker();
       };
 
-      if (amBtn) {
-        amBtn.style.background = 'var(--bg3)';
-        amBtn.style.color = 'var(--ivory)';
-      }
-      if (pmBtn) {
-        pmBtn.style.background = 'var(--gold)';
-        pmBtn.style.color = '#000';
-      }
+      // Allow Escape to dismiss without changing the time.
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && clockModal.style.display === 'flex') window.closeClockPicker();
+      });
+
+      updateAmPmButtons();
     })();
   </script>
 

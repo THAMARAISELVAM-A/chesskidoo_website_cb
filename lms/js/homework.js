@@ -2452,4 +2452,130 @@ let homeworkSubmissionCache = [];
   window.renderStudentHomeworkProgress = renderStudentHomeworkProgress;
   window.saveHomeworkEdit = saveHomeworkEdit;
   window.setHomeworkView = setHomeworkView;
+
+  // ── Homework Count Overview (new, non-breaking) ──────────────────────────
+  function renderHomeworkCountSummary() {
+    const items = window.allHomework || [];
+    const total = items.length;
+    const active = items.filter(h => String(h.status || '').toLowerCase() === 'active').length;
+    const completed = items.filter(h => String(h.status || '').toLowerCase() === 'completed').length;
+    const archived = items.filter(h => String(h.status || '').toLowerCase() === 'archived').length;
+
+    const totalEl = $('hw-count-total');
+    const activeEl = $('hw-count-active');
+    const completedEl = $('hw-count-completed');
+    const archivedEl = $('hw-count-archived');
+
+    if (totalEl) totalEl.textContent = total;
+    if (activeEl) activeEl.textContent = active;
+    if (completedEl) completedEl.textContent = completed;
+    if (archivedEl) archivedEl.textContent = archived;
+  }
+
+  function populateHomeworkCountCoachFilter() {
+    const select = $('homework-count-coach-filter');
+    if (!select) return;
+    const current = select.value;
+    const coaches = (window.allCoaches || [])
+      .filter(c => (c.status || 'active') !== 'archived')
+      .sort((a, b) => (a.name || a.full_name || '').localeCompare(b.name || b.full_name || ''));
+    select.innerHTML = '<option value="">All Coaches</option>' + coaches
+      .map((c) => `<option value="${c.id}">${escapeValue(c.name || c.full_name || 'Unknown Coach')}</option>`)
+      .join('');
+    if ([...select.options].some((option) => option.value === current)) select.value = current;
+  }
+
+  function openHomeworkCountModal() {
+    populateHomeworkCountCoachFilter();
+    const result = $('homework-count-result');
+    if (result) {
+      result.innerHTML = `
+        <div style="text-align:center; padding:30px 10px;">
+          <span class="empty-icon" style="font-size:32px; display:block; margin-bottom:8px;">📭</span>
+          <p style="color:var(--ivory-dim); font-size:13px; margin:0;">Select a coach and/or date, then click "Show Count".</p>
+        </div>`;
+    }
+    openModal('homework-count-modal');
+  }
+
+  function closeHomeworkCountModal() {
+    closeModal('homework-count-modal');
+  }
+
+  function renderHomeworkCountByFilter() {
+    const coachSelect = $('homework-count-coach-filter');
+    const dateInput = $('homework-count-date-filter');
+    const result = $('homework-count-result');
+
+    const coachId = coachSelect ? coachSelect.value : '';
+    const filterDate = dateInput ? dateInput.value : '';
+
+    const items = (window.allHomework || []).filter((h) => {
+      if (coachId) {
+        const hc = h.created_by || h.coach_id || h.coachId || '';
+        if (String(hc) !== String(coachId)) return false;
+      }
+      if (filterDate) {
+        const hd = (h.due_date || h.created_at || '').slice(0, 10);
+        if (hd !== filterDate) return false;
+      }
+      return true;
+    });
+
+    const total = items.length;
+    const active = items.filter(h => String(h.status || '').toLowerCase() === 'active').length;
+    const completed = items.filter(h => String(h.status || '').toLowerCase() === 'completed').length;
+    const archived = items.filter(h => String(h.status || '').toLowerCase() === 'archived').length;
+
+    if (result) {
+      result.innerHTML = `
+        <div style="display:flex; gap:16px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:120px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+            <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Filtered Total</div>
+            <div style="font-size:28px; font-weight:800; color:var(--ivory);">${total}</div>
+          </div>
+          <div style="flex:1; min-width:120px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+            <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Active</div>
+            <div style="font-size:28px; font-weight:800; color:#2ecc71;">${active}</div>
+          </div>
+          <div style="flex:1; min-width:120px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+            <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Completed</div>
+            <div style="font-size:28px; font-weight:800; color:#4ade80;">${completed}</div>
+          </div>
+          <div style="flex:1; min-width:120px; padding:16px; text-align:center; background:var(--surface2); border:1px solid var(--border); border-radius:10px;">
+            <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Archived</div>
+            <div style="font-size:28px; font-weight:800; color:#64748b;">${archived}</div>
+          </div>
+        </div>
+        ${total > 0 ? `
+          <div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border);">
+            <div style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Details</div>
+            <div style="display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--ivory);">
+              ${items.map((h) => {
+                const coach = (window.allCoaches || []).find(c => String(c.id) === String(h.created_by || h.coach_id || h.coachId || ''));
+                const coachName = coach ? (coach.name || coach.full_name || 'Unknown') : (h.created_by || h.coach_id || h.coachId || 'Unknown');
+                return `<div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid rgba(255,255,255,0.03);">
+                  <span style="font-size:12px; color:var(--ivory-dim);">${escapeValue(h.title || 'Untitled')}</span>
+                  <span style="font-size:11px; color:var(--gold);">${escapeValue(coachName)} • ${String(h.due_date || h.created_at || '').slice(0,10) || '-'}</span>
+                  <span style="font-size:11px; color:var(--ivory-dim); text-transform:uppercase;">${escapeValue(h.status || 'active')}</span>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : `<div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border); text-align:center; color:var(--ivory-dim); font-size:13px;">No homework matches the selected filters.</div>`}
+      `;
+    }
+  }
+
+  window.renderHomeworkCountSummary = renderHomeworkCountSummary;
+  window.openHomeworkCountModal = openHomeworkCountModal;
+  window.closeHomeworkCountModal = closeHomeworkCountModal;
+  window.renderHomeworkCountByFilter = renderHomeworkCountByFilter;
+
+  // Also call renderHomeworkCountSummary when the page loads
+  const _originalRenderHomeworkPage = renderHomeworkPage;
+  renderHomeworkPage = function() {
+    _originalRenderHomeworkPage();
+    renderHomeworkCountSummary();
+  };
 })();

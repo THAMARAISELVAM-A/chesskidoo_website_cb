@@ -104,6 +104,7 @@
   // ─── Dashboard Widgets ──────────────────────────────────────────
   function renderExpDashboardWidgetsWithData(summary) {
     if (!summary) return;
+    window._expLastSummary = summary;
     const setWidget = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
 
     setWidget('exp-widget-expense',  fmtCurrency(summary.total_expense));
@@ -129,11 +130,21 @@
     renderExpDashboardWidgetsWithData(summary);
   }
 
+  // Re-render charts with the current theme palette (called from toggleTheme)
+  window.refreshExpChartsForTheme = function () {
+    const summary = window._expLastSummary;
+    if (summary) renderExpPieChart(summary.category_totals || {});
+    renderExpTrendChart();
+  };
+
   // ─── Charts ─────────────────────────────────────────────────────
   function renderExpPieChart(catTotals) {
     const ctx = document.getElementById('exp-chart-pie');
     if (!ctx || typeof Chart === 'undefined') return;
     if (expChartPie) { expChartPie.destroy(); expChartPie = null; }
+    const isLight = document.body.dataset.theme === 'light';
+    const legendColor = isLight ? '#475569' : '#c8c4b8';
+    const sliceBorder = isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.05)';
 
     const labels = Object.keys(catTotals).filter(k => catTotals[k] > 0);
     const data   = labels.map(k => catTotals[k]);
@@ -162,7 +173,7 @@
         datasets: [{
           data,
           backgroundColor: colors,
-          borderColor:      'rgba(255,255,255,0.05)',
+          borderColor:      sliceBorder,
           borderWidth:      2,
           hoverOffset:      10
         }]
@@ -174,7 +185,7 @@
         plugins: {
           legend: {
             position: 'right',
-            labels:   { color: '#c8c4b8', font: { size: 11, family: 'Syne, sans-serif' }, padding: 14 }
+            labels:   { color: legendColor, font: { size: 11, family: 'Syne, sans-serif' }, padding: 14 }
           },
           tooltip: {
             backgroundColor: 'rgba(8,8,16,0.92)',
@@ -194,6 +205,9 @@
     const ctx = document.getElementById('exp-chart-trend');
     if (!ctx || typeof Chart === 'undefined') return;
     if (expChartLine) { expChartLine.destroy(); expChartLine = null; }
+    const isLight = document.body.dataset.theme === 'light';
+    const trendTickColor = isLight ? '#475569' : '#7a7870';
+    const trendGridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.04)';
 
     // Build 6-month expense data from local state (fast) or re-fetch
     const months6 = [];
@@ -253,10 +267,10 @@
           }
         },
         scales: {
-          x: { grid: { display: false }, ticks: { color: '#7a7870', font: { size: 11 } } },
+          x: { grid: { display: false }, ticks: { color: trendTickColor, font: { size: 11 } } },
           y: {
-            grid:      { color: 'rgba(255,255,255,0.04)' },
-            ticks:     { color: '#7a7870', font: { size: 11 }, callback: v => '₹' + (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v) },
+            grid:      { color: trendGridColor },
+            ticks:     { color: trendTickColor, font: { size: 11 }, callback: v => '₹' + (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v) },
             beginAtZero: true
           }
         }

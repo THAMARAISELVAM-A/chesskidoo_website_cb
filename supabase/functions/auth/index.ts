@@ -145,6 +145,23 @@ Deno.serve(async (req) => {
       })
     }
 
+    // --- CEO Login Support ---
+    const ceoPasswords = ['ceo123', 'chief123', 'ceo-admin']
+    if (ceoPasswords.includes(cleanPass) && (normUser === 'ceo' || normUser === 'chief' || normUser === 'chiefexecutive')) {
+      const token = `ceo-auth-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      return new Response(JSON.stringify({
+        success: true,
+        role: 'ceo',
+        user: 'Chief Executive Officer',
+        student_id: null,
+        coach_id: null,
+        token: token
+      }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
+
     let coach = null
     try {
       const { data } = await supabase

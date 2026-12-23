@@ -76,66 +76,38 @@ window.computeReportFeeTotals = function (opts) {
   const getStudentDate = window.getStudentDate;
   const getStudentPaymentStatus = window.getStudentPaymentStatus;
 
-  // Credit per student-month (advance-aware).
-  const credits = {};
-  const seen = new Set();
-  payments.forEach(p => {
-    if (!p || p.status !== 'paid') return;
-    const sid = String(p.student_id || '').trim().toLowerCase();
-    if (!sid) return;
-
-    let key;
-    if (p.applied_month && String(p.applied_month).trim()) {
-      key = `${sid}_${p.applied_month}`;
-    } else {
-      const pDate = new Date(p.payment_date || p.created_at);
-      key = `${sid}_${pDate.getUTCFullYear()}-${String(pDate.getUTCMonth() + 1).padStart(2, '0')}`;
-    }
-    if (seen.has(key)) return;
-    seen.add(key);
-    credits[sid] = (credits[sid] || 0) + 1;
-  });
-
   let potential = 0;
   let lastDueAmount = 0;
   let currPendingAmount = 0;
 
+  // Historical arrears are derived from the canonical per-month engine in
+  // scripts.js. This is the ONLY arrears calculation: it respects the
+  // July-2026 billing floor, the late-join grace anchor, inactive/skipped
+  // months, and per-month payment booking (applied_month), so the report can
+  // never disagree with the registry, parent portal or reminder messages.
+  const computeArrears = window.computeStudentArrears;
+
   students.forEach(s => {
     const raw = String(s.status || s.account_status || 'active').toLowerCase();
-    if (raw === 'inactive' || raw === 'archived') return;
+    // Archived rows are not part of the reporting universe. Inactive rows ARE:
+    // a student who went inactive after racking up unpaid months still owes
+    // those months, and the engine answers "No Fee Required" for the inactive
+    // months themselves, so they bill ₹0 without erasing real history.
+    if (raw === 'archived') return;
+
     const fee = getStudentMonthlyFee(s) || 0;
-    const enrollStr = getStudentDate(s);
-    let enrollDate = enrollStr ? new Date(enrollStr) : baseline;
-    if (isNaN(enrollDate.getTime())) enrollDate = baseline;
-
-    // Billing anchor applies the late-join grace rule, so a late-month join's
-    // first billed month is the following one.
-    const anchor = window.getBillingAnchor
-      ? window.getBillingAnchor(s, baseline)
-      : { year: (enrollDate < baseline ? baseline : enrollDate).getUTCFullYear(),
-          month: (enrollDate < baseline ? baseline : enrollDate).getUTCMonth() };
-    const monthsRequired = ((year - anchor.year) * 12) + (month - anchor.month) + 1;
-
-    // A skipped month bills ₹0: no potential, no current-month dues, and it is
-    // also dropped from the historical arrears span.
-    const billedThisMonth = !reportSkipActive(s, month, year)
-      && !reportMonthInactive(s, month, year);
-    const billableMonths = Math.max(0, monthsRequired
-      - reportCountSkippedWithin(s, anchor.year, anchor.month, monthsRequired)
-      - reportCountInactiveWithin(s, anchor.year, anchor.month, monthsRequired));
+    const currentStatus = getStudentPaymentStatus(s, month, year);
+    const billedThisMonth = currentStatus !== 'Skipped'
+      && currentStatus !== 'No Fee Required'
+      && currentStatus !== 'Not Enrolled';
 
     if (billedThisMonth) potential += fee;
 
-    const sid = String(s.id || '').trim().toLowerCase();
-    const monthsUnpaid = Math.max(0, billableMonths - (credits[sid] || 0));
-    if (monthsUnpaid <= 0) return;
+    if (typeof computeArrears === 'function') {
+      lastDueAmount += computeArrears(s, month, year).totalDue;
+    }
 
-    const currentMonthUnpaid = billedThisMonth
-      && getStudentPaymentStatus(s, month, year) !== 'Paid';
-    const histMonths = monthsUnpaid - (currentMonthUnpaid ? 1 : 0);
-
-    if (histMonths > 0) lastDueAmount += (fee * histMonths);
-    if (currentMonthUnpaid) currPendingAmount += fee;
+    if (billedThisMonth && currentStatus !== 'Paid') currPendingAmount += fee;
   });
 
   return { potential: potential, lastDueAmount: lastDueAmount, currPendingAmount: currPendingAmount };

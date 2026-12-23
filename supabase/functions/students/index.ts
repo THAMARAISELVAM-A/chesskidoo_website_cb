@@ -86,6 +86,30 @@ Deno.serve(async (req) => {
     return valid.includes(String(status)) ? String(status) : 'pending'
   }
 
+  function isValidDateStr(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+    const d = new Date(value + 'T00:00:00Z')
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value
+  }
+
+  function isValidEmail(email: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  }
+
+  async function coachExists(coachId: string): Promise<boolean> {
+    try {
+      const { data, error } = await supabase
+        .from('coaches')
+        .select('id')
+        .eq('id', coachId)
+        .limit(1)
+      if (error) return true // never block a save on a lookup failure
+      return !!(data && data.length > 0)
+    } catch (_e) {
+      return true
+    }
+  }
+
    const COUNTRY_CODES = [
      { code: 'IN', dial: '91', length: 10 },
      { code: 'US', dial: '1', length: 10 },
@@ -155,12 +179,26 @@ Deno.serve(async (req) => {
       return { countryCode: 'IN', localNumber: digits };
     }
 
+   // Centers lookup (kept separate from student queries so the students_decrypted
+   // view and PostgREST embedding limitations never break student reads; if the
+   // centers table is not migrated yet this simply stays empty).
+   let centersMap: Record<string, { name: string; code: string }> = {};
+   try {
+     const { data: centersData } = await supabase.from('centers').select('id, name, code');
+     if (Array.isArray(centersData)) {
+       for (const c of centersData as any[]) {
+         centersMap[String(c.id)] = { name: c.name, code: c.code };
+       }
+     }
+   } catch (_e) {}
+
 // Transform DB row to API response
     function transformStudent(s: Record<string, unknown>) {
       const status = s.status || 'pending';
       const fee = s.monthly_fee ?? s.fee ?? s.fees ?? s.tuition_fee ?? 0;
       const originalPhone = String(s.parent_phone || s.phone || '');
       const parsed = parseStoredPhone(originalPhone);
+      const centerRow = s.center_id ? centersMap[String(s.center_id)] : undefined;
 
       return {
         id: s.id,
@@ -202,7 +240,10 @@ Deno.serve(async (req) => {
         last_payment_applied_month: s.last_payment_applied_month || null,
         created_at: s.created_at,
         updated_at: s.updated_at,
-        password: s.password || null
+        password: s.password || null,
+        center_id: s.center_id || null,
+        center_name: (s.centers as any)?.name || centerRow?.name || null,
+        center_code: (s.centers as any)?.code || centerRow?.code || null
       }
     }
 
@@ -243,6 +284,9 @@ Deno.serve(async (req) => {
        if (search) {
          query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%,parent_phone.ilike.%${search}%`)
        }
+       if (id) {
+         query = query.eq('id', sanitizeString(id, 100))
+       }
        if (coachFilter) {
          query = query.eq('coach_id', coachFilter)
        }
@@ -262,6 +306,9 @@ Deno.serve(async (req) => {
          
          if (search) {
            fallbackQuery = fallbackQuery.or(`name.ilike.%${search}%,email.ilike.%${search}%,parent_phone.ilike.%${search}%`)
+         }
+         if (id) {
+           fallbackQuery = fallbackQuery.eq('id', sanitizeString(id, 100))
          }
          if (coachFilter) {
            fallbackQuery = fallbackQuery.eq('coach_id', coachFilter)
@@ -285,13 +332,37 @@ const transformed = (students || []).map(transformStudent)
 
         // Attach time-based status history for each student so the LMS can
         // evaluate fees per month instead of by a single current-status flag.
-        const withHistory = await Promise.all(transformed.map(async (stu) => {
+        // Fetch in bulk (one query per 200 students) instead of one query per
+        // student — the per-student loop added 80+ sequential REST round-trips
+        // to every /api/students list call.
+        const historiesByStudent = new Map<string, unknown[]>()
+        const studentIds = transformed
+          .map((stu) => String(stu.id || ''))
+          .filter(Boolean)
+        for (let i = 0; i < studentIds.length; i += 200) {
+          const chunk = studentIds.slice(i, i + 200)
           try {
-            const history = await fetchStatusHistory(String(stu.id))
-            return { ...stu, status_history: history }
-          } catch {
-            return stu
+            const { data: histRows, error: histErr } = await supabase
+              .from('student_status_history')
+              .select('*')
+              .in('student_id', chunk)
+              .order('effective_month', { ascending: true })
+            if (histErr) {
+              console.warn('Failed to fetch status history:', histErr.message)
+              continue
+            }
+            for (const row of (histRows || []) as Array<Record<string, unknown>>) {
+              const key = String(row.student_id)
+              if (!historiesByStudent.has(key)) historiesByStudent.set(key, [])
+              historiesByStudent.get(key)!.push(row)
+            }
+          } catch (_e) {
+            console.warn('Failed to fetch status history batch')
           }
+        }
+        const withHistory = transformed.map((stu) => ({
+          ...stu,
+          status_history: historiesByStudent.get(String(stu.id)) || [],
         }))
 
         return new Response(JSON.stringify({
@@ -327,6 +398,52 @@ const transformed = (students || []).map(transformStudent)
        const address = sanitizeString(rawBody.address, 500)
        const countryCode = validateCountryCode(rawBody.country_code)
 
+       if (email && !isValidEmail(email)) {
+         return new Response(JSON.stringify({ error: 'Invalid email address' }), {
+           status: 400,
+           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+         })
+       }
+
+       const enrollmentDate = sanitizeString(rawBody.enrollment_date || rawBody.join_date, 10) || new Date().toISOString().split('T')[0]
+       if (!isValidDateStr(enrollmentDate)) {
+         return new Response(JSON.stringify({ error: 'Invalid enrollment date (expected YYYY-MM-DD)' }), {
+           status: 400,
+           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+         })
+       }
+
+       // If due_date is missing, default to the 5th of the next month
+       const dueDate = rawBody.due_date
+         ? String(rawBody.due_date).slice(0, 10)
+         : (() => {
+             const now = new Date();
+             let y = now.getUTCFullYear();
+             let m = now.getUTCMonth() + 1; // next month
+             if (m > 11) { m = 0; y++; }
+             return new Date(Date.UTC(y, m, 5)).toISOString().split('T')[0];
+           })();
+       if (!isValidDateStr(dueDate)) {
+         return new Response(JSON.stringify({ error: 'Invalid due date (expected YYYY-MM-DD)' }), {
+           status: 400,
+           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+         })
+       }
+       if (dueDate < enrollmentDate) {
+         return new Response(JSON.stringify({ error: 'Due date cannot be before the enrollment date' }), {
+           status: 400,
+           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+         })
+       }
+
+       const coachId = rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null
+       if (coachId && !(await coachExists(coachId))) {
+         return new Response(JSON.stringify({ error: 'Invalid coach selected' }), {
+           status: 400,
+           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+         })
+       }
+
        const newStudent: Record<string, unknown> = {
          id: crypto.randomUUID(),
          name: name,
@@ -338,27 +455,20 @@ const transformed = (students || []).map(transformStudent)
          parent_name: sanitizeString(rawBody.parent_name, 100),
          age: rawBody.age ? parseInt(String(rawBody.age)) || null : null,
          grade: sanitizeString(rawBody.grade || rawBody.level, 50),
-         enrollment_date: sanitizeString(rawBody.enrollment_date || rawBody.join_date, 10) || new Date().toISOString().split('T')[0],
+         enrollment_date: enrollmentDate,
          status: validateStatus(rawBody.status),
-         coach_id: rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null,
+         coach_id: coachId,
          rating: validateRating(rawBody.rating || rawBody.current_rating),
          session_mode: sanitizeString(rawBody.session_mode || rawBody.batch_type, 50) || null,
          session_time: sanitizeString(rawBody.session_time || rawBody.batch_time, 100) || null,
          monthly_fee: parseInt(String(rawBody.monthly_fee || rawBody.fee)) || 0,
-         // If due_date is missing, default to the 5th of the next month
-         due_date: rawBody.due_date ? String(rawBody.due_date) : (() => {
-            const now = new Date();
-            let y = now.getUTCFullYear();
-            let m = now.getUTCMonth() + 1; // next month
-            if (m > 11) { m = 0; y++; }
-            return new Date(Date.UTC(y, m, 5)).toISOString().split('T')[0];
-         })(),
+         due_date: dueDate,
           notes: `[LM:${sanitizeString(rawBody.learning_mode, 50) || 'online'}] ${sanitizeString(rawBody.notes, 2000)}`.trim(),
+          center_id: rawBody.center_id ? sanitizeString(String(rawBody.center_id), 64) : null,
           account_status: 'active',
           lichess_username: sanitizeString(rawBody.lichess_username, 100),
           chesscom_username: sanitizeString(rawBody.chesscom_username, 100),
           chessable_username: sanitizeString(rawBody.chessable_username, 100),
-          password: rawBody.password ? sanitizeString(rawBody.password, 100) : '123456',
           created_at: new Date().toISOString()
          }
       
@@ -373,6 +483,7 @@ const transformed = (students || []).map(transformStudent)
           console.warn('country_code column not found, retrying insert without it')
           const fallbackStudent = { ...newStudent }
           delete fallbackStudent.country_code
+          if (insertError.message.includes('center_id')) delete fallbackStudent.center_id
           
           const retryRes = await supabase
             .from('students')
@@ -457,11 +568,27 @@ const transformed = (students || []).map(transformStudent)
       const updateData: Record<string, unknown> = {}
       
       if (rawBody.name !== undefined || rawBody.full_name !== undefined) {
-        updateData.name = sanitizeString(rawBody.name || rawBody.full_name, 100);
+        const newName = sanitizeString(rawBody.name || rawBody.full_name, 100);
+        if (!newName || newName.length < 2) {
+          return new Response(JSON.stringify({ error: 'Name is required (2-100 characters)' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          })
+        }
+        updateData.name = newName;
       }
       if (rawBody.phone !== undefined) updateData.phone = validatePhone(rawBody.phone);
       if (rawBody.parent_phone !== undefined) updateData.parent_phone = validatePhone(rawBody.parent_phone);
-      if (rawBody.email !== undefined) updateData.email = sanitizeString(rawBody.email, 254);
+      if (rawBody.email !== undefined) {
+        const newEmail = sanitizeString(rawBody.email, 254);
+        if (newEmail && !isValidEmail(newEmail)) {
+          return new Response(JSON.stringify({ error: 'Invalid email address' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          })
+        }
+        updateData.email = newEmail;
+      }
       if (rawBody.age !== undefined) updateData.age = parseInt(String(rawBody.age)) || null;
       if (rawBody.grade !== undefined || rawBody.level !== undefined) {
         updateData.grade = sanitizeString(rawBody.grade || rawBody.level, 50);
@@ -469,7 +596,14 @@ const transformed = (students || []).map(transformStudent)
       if (rawBody.parent_name !== undefined) updateData.parent_name = sanitizeString(rawBody.parent_name, 100);
       if (rawBody.address !== undefined) updateData.address = sanitizeString(rawBody.address, 500);
       if (rawBody.enrollment_date !== undefined || rawBody.join_date !== undefined) {
-        updateData.enrollment_date = sanitizeString(rawBody.enrollment_date || rawBody.join_date, 10);
+        const newEnroll = sanitizeString(rawBody.enrollment_date || rawBody.join_date, 10);
+        if (newEnroll && !isValidDateStr(newEnroll)) {
+          return new Response(JSON.stringify({ error: 'Invalid enrollment date (expected YYYY-MM-DD)' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          })
+        }
+        updateData.enrollment_date = newEnroll;
       }
       if (rawBody.status !== undefined) {
         const newStatus = validateStatus(rawBody.status);
@@ -520,7 +654,17 @@ const transformed = (students || []).map(transformStudent)
         const pstatus = String(rawBody.payment_status);
         updateData.payment_status = pstatus;
       }
-      if (rawBody.coach_id !== undefined) updateData.coach_id = rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null;
+      if (rawBody.coach_id !== undefined) {
+        const newCoachId = rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null;
+        if (newCoachId && !(await coachExists(newCoachId))) {
+          return new Response(JSON.stringify({ error: 'Invalid coach selected' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          })
+        }
+        updateData.coach_id = newCoachId;
+      }
+      if (rawBody.center_id !== undefined) updateData.center_id = rawBody.center_id ? sanitizeString(String(rawBody.center_id), 64) : null;
       if (rawBody.rating !== undefined || rawBody.current_rating !== undefined) {
         updateData.rating = validateRating(rawBody.rating || rawBody.current_rating);
       }
@@ -540,7 +684,14 @@ const transformed = (students || []).map(transformStudent)
         updateData.monthly_fee = feeVal;
       }
        if (rawBody.due_date !== undefined) {
-         updateData.due_date = rawBody.due_date ? String(rawBody.due_date) : null;
+         const newDue = rawBody.due_date ? String(rawBody.due_date).slice(0, 10) : '';
+         if (newDue && !isValidDateStr(newDue)) {
+           return new Response(JSON.stringify({ error: 'Invalid due date (expected YYYY-MM-DD)' }), {
+             status: 400,
+             headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+           })
+         }
+         updateData.due_date = newDue || null;
        }
        if (rawBody.country_code !== undefined) {
          updateData.country_code = validateCountryCode(rawBody.country_code);
@@ -557,8 +708,15 @@ const transformed = (students || []).map(transformStudent)
          if (rawBody.skill_breakdown !== undefined) {
            updateData.skill_breakdown = rawBody.skill_breakdown;
          }
-         if (rawBody.password !== undefined) {
-           updateData.password = sanitizeString(rawBody.password, 100);
+         // NOTE: `password` is intentionally not accepted/written here; the live
+         // students table has no password column (login uses the default code).
+         const effEnroll = updateData.enrollment_date !== undefined ? String(updateData.enrollment_date || '') : '';
+         const effDue = updateData.due_date !== undefined ? String(updateData.due_date || '') : '';
+         if (effEnroll && effDue && effDue < effEnroll) {
+           return new Response(JSON.stringify({ error: 'Due date cannot be before the enrollment date' }), {
+             status: 400,
+             headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+           })
          }
         
         updateData.updated_at = new Date().toISOString();
@@ -575,6 +733,7 @@ const transformed = (students || []).map(transformStudent)
           console.warn('country_code column not found, retrying update without it')
           const fallbackData = { ...updateData }
           delete fallbackData.country_code
+          if (updateError.message.includes('center_id')) delete fallbackData.center_id
           
           const retryRes = await supabase
             .from('students')

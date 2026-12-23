@@ -322,6 +322,8 @@
 
   // ═══════════════════════════════════════════════════════════════
 
+  let allCenters = [];
+
   let allCoaches = [];
 
   let allStudents = [];
@@ -347,6 +349,8 @@
 
 
   // Expose to window for external modules (like reporting.js)
+
+  window.allCenters = allCenters;
 
   window.allCoaches = allCoaches;
 
@@ -676,6 +680,9 @@
   function toast(msg, type = "info") {
 
     const container = $("toast-container") || createToastContainer();
+
+    // Avoid stacking identical toasts (e.g. duplicate render hook firing twice).
+    if (Array.from(container.querySelectorAll(".toast-msg")).some((n) => n.textContent === msg)) return;
 
     const el = document.createElement("div");
 
@@ -2784,17 +2791,24 @@
 
       if (attStatsEl) {
 
-        const present = cells.filter((c) => c.status === "present").length;
+        const present = cells.filter((c) => (c.status || "").toLowerCase() === "present").length;
 
-        const absent = cells.filter((c) => c.status === "absent").length;
+        const absent = cells.filter((c) => (c.status || "").toLowerCase() === "absent").length;
 
-        const classDays = present + absent;
+        const late = cells.filter((c) => (c.status || "").toLowerCase() === "late").length;
 
-        const rate = classDays ? Math.round((present / classDays) * 100) : null;
+        const excused = cells.filter((c) => (c.status || "").toLowerCase() === "excused").length;
+
+        const classDays = present + absent + late + excused;
+
+        const rate = classDays ? Math.round((present / classDays) * 100) : 0;
 
         const marked = myAtt
 
-          .filter((a) => a.status === "present" || a.status === "absent")
+          .filter((a) => {
+            const st = (a.status || "").toLowerCase();
+            return st === "present" || st === "absent" || st === "late" || st === "excused";
+          })
 
           .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
@@ -7368,17 +7382,14 @@
 
       ({ student: s, status, dueDay }) => {
 
-        let label;
-
-        if (status === "Overdue" || status === "Due") {
-
-          label = `${EMOJI.siren} ARREARS`;
-
-        } else {
-
-          label = `${EMOJI.pending} PENDING`;
-
-        }
+        // Canonical arrears: "ARREARS" only when PRIOR months are unpaid;
+        // a current-cycle-only overdue is "PENDING".
+        const _arr = typeof computeStudentArrears === "function"
+          ? computeStudentArrears(s, targetMonth, targetYear)
+          : null;
+        const label = (_arr && _arr.count > 0)
+          ? `${EMOJI.siren} ARREARS`
+          : `${EMOJI.pending} PENDING`;
 
         const sName = cleanText(getStudentName(s).toUpperCase());
 
@@ -7686,81 +7697,23 @@
 
       // Audit-based debt calculation
 
-      const enrollDateStr = getStudentDate(s);
-
-      const baseline = new Date(Date.UTC(2026, 0, 1));
-
-      const enrollDate = enrollDateStr ? new Date(enrollDateStr) : baseline;
-
-      const effectiveEnroll = (function () {
-
-        var _a =
-
-          window.getBillingAnchor && window.getBillingAnchor(s, baseline);
-
-        return _a
-
-          ? new Date(Date.UTC(_a.year, _a.month, 1))
-
-          : enrollDate < baseline
-
-            ? baseline
-
-            : enrollDate;
-
-      })();
-
-      const monthsReq =
-
-        (targetYear - effectiveEnroll.getUTCFullYear()) * 12 +
-
-        (targetMonth - effectiveEnroll.getUTCMonth()) +
-
-        1;
+      // Debt is derived from the canonical arrears engine below. The old
+      // month-count math and payment_date-only ledger were removed here: they
+      // ignored applied_month, the July-2026 floor and inactive/skipped months,
+      // which is exactly why reminders disagreed with the rest of the app.
+      // (per-payment ledger intentionally not used — see canonical engine)
 
 
 
-      const sid = String(s.id).toLowerCase();
-
-      const paidMonthsSet = new Set();
-
-      (allPayments || []).forEach((p) => {
-
-        if (!p) return;
-
-        const pst = String(p.status || "").toLowerCase();
-
-        if (pst !== "paid" && pst !== "completed") return;
-
-        if (!isTuitionPayment(p)) return;
-
-        if (String(p.student_id || "").trim().toLowerCase() !== sid) return;
-
-        let mKey = null;
-
-        if (p.applied_month) {
-
-          mKey = normalizeMonth(p.applied_month);
-
-        }
-
-        if (!mKey) {
-
-          const pd = new Date(p.payment_date || p.created_at);
-
-          if (isNaN(pd.getTime())) return;
-
-          mKey = `${pd.getUTCFullYear()}-${String(pd.getUTCMonth() + 1).padStart(2, "0")}`;
-
-        }
-
-        paidMonthsSet.add(mKey);
-
-      });
-
-
-
-      let totalDebt = Math.max(0, fee * monthsReq - fee * paidMonthsSet.size);
+      // Canonical arrears: past billable months still unpaid (July floor,
+      // late-join grace, inactive/skipped and applied_month aware) plus this
+      // month when it is still owed. Never derive debt from payment_date alone.
+      const _arrears = typeof window.computeStudentArrears === "function"
+        ? window.computeStudentArrears(s, targetMonth, targetYear)
+        : { totalDue: 0, count: 0 };
+      const _curStatus = getStudentPaymentStatus(s, targetMonth, targetYear);
+      const _curOwes = _curStatus === "Due" || _curStatus === "Overdue" || _curStatus === "Pending";
+      let totalDebt = _arrears.totalDue + (_curOwes ? fee : 0);
 
 
 
@@ -7770,7 +7723,9 @@
 
       const dueCfg = getStudentDueConfig(s, coachName, targetMonth, targetYear);
 
-      if (dueCfg.feeOverride !== null) {
+      // A month-specific fee override only replaces the CURRENT month quote;
+      // it must never wipe out accumulated historical arrears.
+      if (_arrears.count === 0 && dueCfg.feeOverride !== null && dueCfg.feeOverride > 0) {
 
         totalDebt = dueCfg.feeOverride;
 
@@ -7802,6 +7757,11 @@
       const payStatus = getStudentPaymentStatus(s);
 
       const isDueOrOverdue = payStatus === "Due" || payStatus === "Overdue";
+
+      // Never invent a fee for a fully-settled account.
+      if (totalDebt < 0) totalDebt = 0;
+
+
 
       const msg = buildFeeMessage(
 
@@ -9471,13 +9431,11 @@
 
     const now = new Date();
 
-    const day = now.getDay();
+    const day = now.getUTCDay();
 
-    const dayName = now
+    const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 
-      .toLocaleDateString("en-US", { weekday: "long" })
-
-      .toUpperCase();
+    const dayName = dayNames[day];
 
     const shortDay = dayName.slice(0, 3);
 
@@ -9528,6 +9486,40 @@
     return hasDayMatch;
 
   }
+
+  function getAttendanceStats(studentOrId, fromDate = null, toDate = null) {
+    const s = _resolveStudent(studentOrId);
+    const sid = s ? String(s.id) : String(studentOrId || '');
+    const records = (window.allAttendance || []).filter((a) => {
+      const rid = String(a.student_id || a.studentId || '');
+      if (rid !== sid) return false;
+      if (!a.date) return false;
+      if (fromDate && String(a.date) < String(fromDate)) return false;
+      if (toDate && String(a.date) > String(toDate)) return false;
+      return true;
+    });
+
+    let present = 0, absent = 0, late = 0, excused = 0, pending = 0;
+    records.forEach((r) => {
+      const st = String(r.status || '').toLowerCase();
+      if (st === 'present') present++;
+      else if (st === 'absent') absent++;
+      else if (st === 'late') late++;
+      else if (st === 'excused') excused++;
+      else pending++;
+    });
+
+    const total = present + absent + late + excused;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+    return { present, absent, late, excused, pending, total, rate, records };
+  }
+
+  window.getAttendanceStats = getAttendanceStats;
+
+  window.getAttendanceRate = function (studentOrId, fromDate, toDate) {
+    return getAttendanceStats(studentOrId, fromDate, toDate).rate;
+  };
 
   const DEFAULT_MONTHLY_FEE = 1500; // Configurable default for display
 
@@ -10031,6 +10023,71 @@
     const cycleEndLocal = new Date(targetYear, targetMonth + 1, 0, 23, 59, 59, 999);
     return now > cycleEndLocal ? "Overdue" : "Due";
   }
+
+  // ── CANONICAL HISTORICAL ARREARS (single source of truth) ──────────────
+  // "How many billable months BEFORE the as-of month are still unpaid?"
+  //
+  // Every surface that talks about arrears (financial report/PDF/PPT, fee
+  // reminders, coach audit, AI insights) MUST answer through this function so
+  // they can never disagree. It is derived entirely from the per-month engine,
+  // which already encodes the academy rules:
+  //   • pre-July-2026 months are never billed (the billing floor),
+  //   • the late-join grace anchor is respected (join on/after the 26th bills
+  //     from the following month),
+  //   • Inactive / Skipped / Not Enrolled months bill ₹0 and are not arrears,
+  //   • a month is settled only by a tuition payment BOOKED to it
+  //     (applied_month first, else payment_date) — an advance for a later
+  //     month can never clear an older unpaid month.
+  //
+  // Returns months STRICTLY BEFORE (asOfYear, asOfMonth). The as-of month is
+  // the "current pending" figure and is reported separately by the caller.
+  function computeStudentArrears(studentOrId, asOfMonth, asOfYear) {
+    const s = _resolveStudent(studentOrId);
+    const out = { months: [], totalDue: 0, count: 0 };
+    if (!s) return out;
+
+    const now = new Date();
+    const endY = Number.isFinite(asOfYear) ? asOfYear : now.getFullYear();
+    const endM = Number.isFinite(asOfMonth) ? asOfMonth : now.getMonth();
+    const fee = getStudentMonthlyFee(s) || 0;
+    const anchor = getBillingAnchor(s, new Date(Date.UTC(2026, 0, 1)));
+
+    let y = anchor.year;
+    let m = anchor.month;
+    let guard = 0;
+    while (guard++ < 240) {
+      if (y > endY || (y === endY && m >= endM)) break;
+      const status = getStudentPaymentStatus(s, m, y);
+      // Only money actually owed for a PRIOR month is arrears. A month whose
+      // due date has not arrived yet ("Pending" this cycle / in a future
+      // report month) is not arrears. Paid / Skipped / No Fee Required / Not
+      // Enrolled are never money owed.
+      const isPastRealMonth =
+        y < now.getFullYear() || (y === now.getFullYear() && m < now.getMonth());
+      if (
+        status === "Due" ||
+        status === "Overdue" ||
+        (status === "Pending" && isPastRealMonth)
+      ) {
+        out.months.push({
+          year: y,
+          month: m,
+          key: `${y}-${String(m + 1).padStart(2, "0")}`,
+          status,
+          fee,
+        });
+        out.totalDue += fee;
+        out.count += 1;
+      }
+      m += 1;
+      if (m > 11) {
+        m = 0;
+        y += 1;
+      }
+    }
+    return out;
+  }
+  window.computeStudentArrears = computeStudentArrears;
 
   // ── COUNTRY PHONE VALIDATION ──
 
@@ -14335,7 +14392,9 @@
 
 
 
-syncCoachDropdowns();
+        syncCoachDropdowns();
+
+        if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
 
         if (role === "admin" || role === "master") {
 
@@ -14383,6 +14442,10 @@ syncCoachDropdowns();
 
         if (!forceRefresh && now - dataCache.timestamp < CACHE_DURATION) {
 
+          if (window.refreshCeoOpsAfterSync) {
+            try { window.refreshCeoOpsAfterSync(); } catch (_) {}
+          }
+
           isLoadingData = false;
 
           return;
@@ -14405,11 +14468,79 @@ syncCoachDropdowns();
 
 
 
-        const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10] = await Promise.all([
+        const coachesReq = apiCall("/api/coaches");
 
-          apiCall("/api/coaches", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
+        const studentsReq = apiCall("/api/students?limit=1000");
 
-          apiCall("/api/students?limit=1000", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
+        // Paint the Coaches / Students pages as soon as those two core
+
+        // responses land instead of blocking them on all 12 sync endpoints.
+
+        (() => {
+
+          let coachesReady = false;
+
+          let studentsReady = false;
+
+          const earlyRenderCore = () => {
+
+            if (!coachesReady || !studentsReady) return;
+
+            try {
+
+              const active = document.querySelector(".page.active")?.id;
+
+              if (active === "page-coach-mgmt") renderCoachMgmt();
+
+              else if (active === "page-stud") renderStudents();
+
+            } catch (_) {}
+
+          };
+
+          const bindCore = (promise, setter, mark) => {
+
+            try {
+
+              promise.then(async (res) => {
+
+                if (!res || !res.ok) return;
+
+                try {
+
+                  const d = await res.clone().json();
+
+                  const list = d && d.data ? d.data : d;
+
+                  if (Array.isArray(list) && list.length > 0) {
+
+                    setter(list);
+
+                    mark();
+
+                    earlyRenderCore();
+
+                  }
+
+                } catch (_) {}
+
+              }).catch(() => {});
+
+            } catch (_) {}
+
+          };
+
+          bindCore(coachesReq, (list) => { allCoaches = list; window.allCoaches = allCoaches; }, () => { coachesReady = true; });
+
+          bindCore(studentsReq, (list) => { allStudents = list; window.allStudents = allStudents; }, () => { studentsReady = true; });
+
+        })();
+
+        const [res1, res2, res3, res4, res5, res6, res7, res8, res9, res10, res11, res12] = await Promise.all([
+
+          coachesReq,
+
+          studentsReq,
 
           apiCall("/api/attendance", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
@@ -14426,6 +14557,8 @@ syncCoachDropdowns();
           apiCall("/api/events", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
           apiCall("/api/batches", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
+
+          apiCall("/api/centers", { silent: true }),
 
         ]);
 
@@ -14630,6 +14763,28 @@ syncCoachDropdowns();
           window.allBatches = allBatches;
 
         }
+
+        if (res11.ok) {
+
+          const d = await res11.json();
+
+          allHomework = d.data || d || [];
+
+          window.allHomework = allHomework;
+
+        }
+
+        if (res12.ok) {
+
+          const d = await res12.json();
+
+          allCenters = Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
+
+          window.allCenters = allCenters;
+
+        }
+
+        if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
 
 
 
@@ -14905,7 +15060,7 @@ syncCoachDropdowns();
 
                 s.account_status = "active";
 
-                if (role === "admin" || role === "master") {
+      if (role === "admin" || role === "master" || role === "ceo") {
 
                   // Trigger background DB update
 
@@ -15122,6 +15277,8 @@ syncCoachDropdowns();
 
          syncCoachDropdowns();
 
+         if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
           if (role === "admin" || role === "master") {
 
             if (window.autoDetectBillingMonth) window.autoDetectBillingMonth();
@@ -15227,6 +15384,14 @@ syncCoachDropdowns();
            renderChild();
 
             renderEvents();
+
+          }
+
+
+
+          if (window.refreshCeoOpsAfterSync) {
+
+            try { window.refreshCeoOpsAfterSync(); } catch (_) {}
 
           }
 
@@ -15457,6 +15622,46 @@ let homeworkLoadPromise = null;
 
   }
 
+
+
+  function syncCenterDropdowns() {
+    let centers = (allCenters || []).filter(c => c.status === 'active');
+    // Fallback: derive centers from loaded students (e.g. API unavailable / cached data)
+    if (!centers.length) {
+      const seen = new Map();
+      (allStudents || []).forEach(s => {
+        if (s.center_id && !seen.has(String(s.center_id))) {
+          seen.set(String(s.center_id), {
+            id: s.center_id,
+            name: s.center_name || s.center_id,
+            code: s.center_code || "",
+          });
+        }
+      });
+      centers = Array.from(seen.values());
+    }
+
+    const centerOptions = centers
+      .map((c) => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}${c.code ? ` (${escapeHtml(c.code)})` : ""}</option>`)
+      .join("");
+
+    const modalCenterSelectors = ["m-center", "e-center"];
+    modalCenterSelectors.forEach(sel => {
+      const el = $(sel);
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = '<option value="">Select Center</option>' + centerOptions;
+      if (prev) el.value = prev;
+    });
+
+    // f-center filter dropdown uses "All Centers" as default
+    const fCenterEl = $("f-center");
+    if (fCenterEl) {
+      const prev = fCenterEl.value;
+      fCenterEl.innerHTML = '<option value="">All Centers</option>' + centerOptions;
+      if (prev) fCenterEl.value = prev;
+    }
+  }
 
 
   function syncCoachDropdowns() {
@@ -16123,6 +16328,18 @@ let homeworkLoadPromise = null;
 
     "studypgn": "Study PGN & Analytics",
 
+    "ceo-dash": "CEO Dashboard",
+
+    "ceo-performance": "Performance Center",
+
+    "ceo-progress": "Progress Tracker",
+
+    "ceo-centers": "Center Management",
+
+    "ceo-staff": "Staff & Departments",
+
+    "ceo-academy-ops": "Academy Operations",
+
   };
 
 
@@ -16163,6 +16380,14 @@ let homeworkLoadPromise = null;
 
       "studypgn",
 
+      "ceo-dash",
+
+      "ceo-progress",
+
+      "ceo-centers",
+
+      "ceo-staff",
+
     ];
 
     const coachAccessiblePages = ["coach-dash", "coach-students", "coach-batches", "coach-schedule", "coach-events", "coach-attendance", "coach-homework", "coach-studypgn", "studypgn", "productivity"];
@@ -16184,6 +16409,10 @@ let homeworkLoadPromise = null;
       window.__coachViewingStudent = false;
 
     }
+
+    // If a manager page's content is currently mounted inside the CEO Academy
+    // Operations hub, move it back before showing the standalone page.
+    if (window._ceoOpsRestoreForPage) window._ceoOpsRestoreForPage(p);
 
 
 
@@ -16237,7 +16466,13 @@ let homeworkLoadPromise = null;
 
     }
 
-    const navEl = $("nav-" + p);
+    let navEl = $("nav-" + p);
+
+    if (p === "ceo-staff" && document.body.classList.contains("admin-mode") && !document.body.classList.contains("ceo-mode")) {
+
+      navEl = $("nav-admin-staff") || navEl;
+
+    }
 
     if (navEl) navEl.classList.add("active");
 
@@ -16291,7 +16526,7 @@ let homeworkLoadPromise = null;
 
       btnArea.innerHTML = "";
 
-      if (role === "admin" || role === "master") {
+      if (role === "admin" || role === "master" || role === "ceo") {
 
         if (p === "dash") {
 
@@ -16307,11 +16542,11 @@ let homeworkLoadPromise = null;
 
           </div>
 
-          <button class="btn btn-outline" onclick="if(window.generateReportPDF)window.generateReportPDF()">📄 Financial Report</button>
+          ${role === "ceo" ? "" : `<button class="btn btn-outline" onclick="if(window.generateReportPDF)window.generateReportPDF()">📄 Financial Report</button>`}
 
           <button class="btn btn-outline" onclick="if(window.generateReportPPT)window.generateReportPPT()" style="border-color:var(--amber); color:var(--amber);">📊 Boardroom Slides</button>
 
-          <button class="btn btn-gold" onclick="exportAcademyData()">📥 Export Academy Data</button>
+          ${role === "ceo" ? "" : `<button class="btn btn-gold" onclick="exportAcademyData()">📥 Export Academy Data</button>`}
 
         `;
 
@@ -16360,6 +16595,38 @@ if (p === "stud")
           btnArea.innerHTML = `
 
           <button class="btn btn-outline-amber" onclick="exportChessableCSV()">📤 Export CSV</button>
+
+        `;
+
+        if (p === "ceo-dash")
+
+          btnArea.innerHTML = `
+
+          ${role === "ceo" ? "" : `<button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report (PDF)</button>`}
+
+          <button class="btn btn-outline-grey" onclick="window.toast && window.toast('Boardroom Slides (PPTX) coming soon', 'info')">📊 Boardroom Slides (PPTX)</button>
+
+          ${role === "ceo" ? "" : `<button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data (CSV)</button>`}
+
+        `;
+
+if (p === "ceo-centers" && role !== "ceo")
+
+          btnArea.innerHTML = `
+
+          <button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report</button>
+
+          <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data</button>
+
+        `;
+
+if (p === "ceo-progress" && role !== "ceo")
+
+          btnArea.innerHTML = `
+
+          <button class="btn btn-outline-grey" onclick="window.downloadFinancialStatement && window.downloadFinancialStatement()">📄 Financial Report</button>
+
+          <button class="btn btn-gold" onclick="window.exportCeoAcademyData && window.exportCeoAcademyData()">📤 Export Academy Data</button>
 
         `;
 
@@ -16785,6 +17052,17 @@ setTimeout(function () {
 
     if (userRole === "master") document.body.classList.add("master-mode");
 
+    if (userRole === "ceo") document.body.classList.add("ceo-mode");
+
+    // CEO-only dashboard cards: Total Coach Cost & Net Profit/Loss
+    const ceoCards = document.querySelectorAll(".ceo-only");
+    if (ceoCards.length) {
+      const show = userRole === "ceo";
+      ceoCards.forEach((c) => {
+        c.style.display = show ? "" : "none";
+      });
+    }
+
 
 
     if ($("top-profile")) $("top-profile").style.display = "flex";
@@ -16809,7 +17087,7 @@ setTimeout(function () {
 
 
 
-    const isAdmin = userRole === "admin" || userRole === "master";
+    const isAdmin = userRole === "admin" || userRole === "master" || userRole === "ceo";
 
     const isParent = userRole === "parent";
 
@@ -16896,6 +17174,10 @@ setTimeout(function () {
     } else if (userRole === "coach") {
 
       setPage("coach-dash");
+
+    } else if (userRole === "ceo") {
+
+      setPage("ceo-dash");
 
     } else {
 
@@ -17103,11 +17385,17 @@ setTimeout(function () {
 
     // Try to save to Supabase
 
+    if (typeof window.ceoProgInvalidateCache === "function") window.ceoProgInvalidateCache();
+
     apiCall("/api/audit", {
 
       method: "POST",
 
       body: JSON.stringify(data),
+
+    }).then(function () {
+
+      if (typeof window.ceoProgInvalidateCache === "function") window.ceoProgInvalidateCache();
 
     }).catch(() => {});
 
@@ -18907,6 +19195,8 @@ setTimeout(function () {
 
       "f-learning-mode",
 
+      "f-center",
+
     ].forEach((id) => {
 
       const el = $(id);
@@ -19120,7 +19410,7 @@ setTimeout(function () {
 
       if (currentList.length === 0 && (isLoadingData || !dataCache || !dataCache.timestamp)) {
 
-        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 13}" class="text-center"><div class="loading-state"><span class="spinner"></span> Loading students...</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 14}" class="text-center"><div class="loading-state"><span class="spinner"></span> Loading students...</div></td></tr>`;
 
         return;
 
@@ -19161,6 +19451,8 @@ setTimeout(function () {
         <th>Level</th>
 
         <th>Coach</th>
+
+        <th>Center</th>
 
         <th>Join Date</th>
 
@@ -19368,7 +19660,7 @@ setTimeout(function () {
 
       let studs =
 
-        role === "admin" || role === "master"
+        role === "admin" || role === "master" || role === "ceo"
 
           ? (allStudents || window.allStudents || [])
 
@@ -19464,7 +19756,7 @@ setTimeout(function () {
 
         console.warn("[renderStudents] Base filter removed all students, falling back to unfiltered list.");
 
-        studs = role === "admin" || role === "master"
+        studs = role === "admin" || role === "master" || role === "ceo"
 
           ? (allStudents || window.allStudents || [])
 
@@ -19480,7 +19772,7 @@ setTimeout(function () {
 
       // Apply UI Filters
 
-      if (role === "admin" || role === "master" || role === "coach") {
+      if (role === "admin" || role === "master" || role === "ceo" || role === "coach") {
 
         const fSearch = ($("f-search")?.value || "").toLowerCase().trim();
 
@@ -19491,6 +19783,8 @@ setTimeout(function () {
         const fEnrollStatus = $("f-enroll-status")?.value;
 
         const fLearningMode = $("f-learning-mode")?.value;
+
+        const fCenter = $("f-center")?.value;
 
         const fStatus = $("f-status")?.value;
 
@@ -19614,6 +19908,9 @@ setTimeout(function () {
 
             !fLearningMode || (s.learning_mode || "online") === fLearningMode;
 
+          const centerMatch =
+
+            !fCenter || String(s.center_id) === String(fCenter);
 
 
           let lastUpdatedMatch = true;
@@ -19659,6 +19956,8 @@ setTimeout(function () {
             enrollStatusMatch &&
 
             learningModeMatch &&
+
+            centerMatch &&
 
             lastUpdatedMatch
 
@@ -19754,7 +20053,7 @@ setTimeout(function () {
 
       if (!studs || studs.length === 0) {
 
-        const cols = role === "coach" ? 7 : 13;
+        const cols = role === "coach" ? 7 : 14;
 
         tbody.innerHTML =
 
@@ -20265,13 +20564,18 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
             const sessionBadge = sessionType === "Single"
 
               ? `<span class="badge badge-info" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Individual</span>`
-
               : `<span class="badge badge-success" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Group</span>`;
 
 
 
-            return `<tr>
 
+
+            // Center info
+            const centerName = s.center_name || (s.center_id ? (allCenters?.find(c => c.id === s.center_id)?.name || s.center_id) : '—');
+            const centerHtml = centerName !== '—' ? `<span style="color:var(--gold);font-weight:500;font-size:12px;">${escapeHtml(centerName)}</span>` : `<span style="color:var(--ivory-dim);">—</span>`;
+
+
+            return `<tr>
               <td>${checkboxHtml}</td>
 
               <td style="color:var(--ivory-dim);font-weight:600">${(studentCurrentPage - 1) * studentPageSize + i + 1}</td>
@@ -20281,6 +20585,8 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
               <td style="font-size:12px;">${levelText}</td>
 
               <td>${coachName}</td>
+
+              <td>${centerHtml}</td>
 
               <td style="font-size:12px; white-space:nowrap;">${joinDateText}</td>
 
@@ -20320,7 +20626,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
             console.error(`[UI] Error rendering student row ${i}:`, rowErr, s);
 
-            return `<tr><td colspan="13" style="color:var(--danger)">Error rendering student ${s.name || i}</td></tr>`;
+            return `<tr><td colspan="14" style="color:var(--danger)">Error rendering student ${s.name || i}</td></tr>`;
 
           }
 
@@ -20336,7 +20642,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       if (tbody)
 
-        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 13}" class="text-center text-danger">Failed to load students. Please refresh the page.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${role === "coach" ? 7 : 14}" class="text-center text-danger">Failed to load students. Please refresh the page.</td></tr>`;
 
     } finally {
 
@@ -20650,9 +20956,11 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       (studs || []).forEach((s) => {
         const st = getStudentPaymentStatus(s, targetMonth, targetYear);
+        // Total must match every row shown in the table (including rows that
+        // are Skipped / No Fee Required / Not Enrolled for the selected month).
+        total++;
         if (st === "Not Enrolled" || st === "No Fee Required" || st === "Skipped") return;
         const fee = Number(getStudentMonthlyFee(s)) || 0;
-        total++;
         totalAmount += fee;
         if (st === "Paid") {
           paidCount++;
@@ -20879,7 +21187,6 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
             const sessionBadge = session === "Single"
 
               ? `<span class="badge badge-info" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Individual</span>`
-
               : `<span class="badge badge-success" style="font-size:10px; padding:2px 6px; border-radius:4px; font-weight:600;">Group</span>`;
 
             return `<tr>
@@ -21174,6 +21481,13 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       $("e-learning-mode").value = s.learning_mode || "online";
 
+    if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
+    if ($("e-center")) $("e-center").value = s.center_id || "";
+
+    if (typeof window.toggleCenterRequiredEdit === "function")
+      window.toggleCenterRequiredEdit($("e-learning-mode")?.value || "online");
+
     // BUG FIX: Pre-fill notes so updateStudent never silently blanks them
 
     if ($("e-notes")) $("e-notes").value = getStudentCoachNotes(s);
@@ -21367,6 +21681,8 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
       admission_fee: parseInt($("e-admission-fee")?.value) || 0,
 
       learning_mode: $("e-learning-mode")?.value || s.learning_mode || "online",
+
+      center_id: $("e-center") ? ($("e-center").value || null) : (s.center_id || null),
 
       lichess_username: $("e-lichess") ? $("e-lichess").value.trim() : "",
 
@@ -22402,6 +22718,12 @@ const monthPay =
 
     if ($("m-learning-mode")) $("m-learning-mode").value = "offline";
 
+    if ($("m-center")) $("m-center").value = "";
+
+    if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
+    if (typeof window.toggleCenterRequired === "function") window.toggleCenterRequired("offline");
+
     document.querySelectorAll(".m-day-btn").forEach((btn) => btn.classList.remove("active"));
 
     if ($("m-days")) $("m-days").value = "";
@@ -22477,10 +22799,52 @@ const monthPay =
       $("m-days").value = selected;
 
     }
-
   };
 
 
+  window.toggleCenterRequired = function(learningMode) {
+
+    const centerSelect = $("m-center");
+
+    if (!centerSelect) return;
+
+    if (learningMode === "offline") {
+
+      centerSelect.style.borderColor = "var(--gold)";
+
+      centerSelect.title = "Required for offline students";
+
+    } else {
+
+      centerSelect.style.borderColor = "";
+
+      centerSelect.title = "";
+
+    }
+
+  };
+
+  window.toggleCenterRequiredEdit = function(learningMode) {
+
+    const centerSelect = $("e-center");
+
+    if (!centerSelect) return;
+
+    if (learningMode === "offline") {
+
+      centerSelect.style.borderColor = "var(--gold)";
+
+      centerSelect.title = "Required for offline students";
+
+    } else {
+
+      centerSelect.style.borderColor = "";
+
+      centerSelect.title = "";
+
+    }
+
+  };
 
   async function saveStudent() {
 
@@ -22603,6 +22967,8 @@ due_date: (function () {
       status: selectedStatus,
 
       learning_mode: $("m-learning-mode")?.value || "online",
+
+      center_id: $("m-center")?.value || null,
 
       // Session type (Group/Individual) has no dedicated column, so it is
 
@@ -22736,9 +23102,19 @@ due_date: (function () {
 
     if (!allCoaches || allCoaches.length === 0) {
 
-      grid.innerHTML =
+      if (isLoadingData || !dataCache || !dataCache.timestamp) {
 
-        '<div class="empty-state" style="grid-column: 1/-1;"><span class="empty-icon">👨‍🏫</span><p>No coaches found in the academy</p></div>';
+        grid.innerHTML =
+
+          '<div class="loading-state" style="grid-column: 1/-1;"><span class="spinner"></span> Loading coaches…</div>';
+
+      } else {
+
+        grid.innerHTML =
+
+          '<div class="empty-state" style="grid-column: 1/-1;"><span class="empty-icon">👨‍🏫</span><p>No coaches found in the academy</p></div>';
+
+      }
 
       return;
 
@@ -25577,7 +25953,7 @@ due_date: (function () {
 
     const visibleEvents = eventsData.filter((e) => {
 
-      if (role === "admin" || role === "master") return true;
+      if (role === "admin" || role === "master" || role === "ceo") return true;
 
       return e.status !== "archived" && e.archived !== true;
 
@@ -25599,7 +25975,7 @@ due_date: (function () {
 
 
 
-    const isAdmin = role === "admin" || role === "master";
+    const isAdmin = role === "admin" || role === "master" || role === "ceo";
 
 
 
@@ -38607,15 +38983,16 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
 
 
-    const present = allAttendance.filter((a) => a.status === "present").length;
+    const present = allAttendance.filter((a) => (a.status || "").toLowerCase() === "present").length;
 
     const totalAtt = allAttendance.filter(
-
-      (a) => a.status === "present" || a.status === "absent",
-
+      (a) => {
+        const st = (a.status || "").toLowerCase();
+        return st === "present" || st === "absent" || st === "late" || st === "excused";
+      },
     ).length;
 
-    const attRate = totalAtt > 0 ? Math.round((present / totalAtt) * 100) : 100;
+    const attRate = totalAtt > 0 ? Math.round((present / totalAtt) * 100) : 0;
 
 
 
@@ -38776,15 +39153,31 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
   function toggleTheme() {
 
-    const newTheme = document.body.dataset.theme === "dark" ? "light" : "dark";
-
+    // Default to dark when no theme has been saved yet, so the first click
+    // always switches to light instead of re-selecting the current theme.
+    const currentTheme = document.body.dataset.theme === "light" ? "light" : "dark";
+    const newTheme = currentTheme === "dark" ? "light" : "dark";
     document.body.dataset.theme = newTheme;
-
     localStorage.setItem("chesskidoo_theme", newTheme);
 
-    // Re-render dashboard if visible to update chart colors
+    // Keep Chart.js defaults in sync with the active theme.
+    if (window.Chart && window.Chart.defaults) {
+      const isLight = newTheme === "light";
+      window.Chart.defaults.color = isLight ? "#454545" : "#f0ede4";
+      window.Chart.defaults.borderColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
+    }
 
-    if ($("page-dash").classList.contains("active")) renderDash();
+    // Re-render visible charts so they pick up theme-aware colors.
+    const dashPage = $("page-dash");
+    if (dashPage && dashPage.classList.contains("active")) renderDash();
+    const ceoDash = $("page-ceo-dash");
+    if (ceoDash && ceoDash.classList.contains("active") && window._ceoDashboardLoaded && typeof window.renderCeoDashboard === "function") {
+      try { window.renderCeoDashboard(true); } catch (e) { console.error(e); }
+    }
+    const expPage = $("page-exp");
+    if (expPage && expPage.classList.contains("active") && typeof window.refreshExpChartsForTheme === "function") {
+      try { window.refreshExpChartsForTheme(); } catch (e) { console.error(e); }
+    }
 
   }
 
@@ -38794,7 +39187,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
   const savedTheme = localStorage.getItem("chesskidoo_theme");
 
-  if (savedTheme) document.body.dataset.theme = savedTheme;
+  document.body.dataset.theme = savedTheme === "light" ? "light" : "dark";
 
 
 
@@ -41727,6 +42120,8 @@ window.deleteStudent = deleteStudent;
 
     "f-learning-mode",
 
+    "f-center",
+
     "f-min-fee",
 
     "f-max-fee",
@@ -42733,3 +43128,3000 @@ window.submitChangePassword = function () {
 
 };
 
+
+
+
+
+// ═══════════════════════════════════════════════════════════════════════════════════
+// CEO DASHBOARD — page-ceo-dash
+// ═══════════════════════════════════════════════════════════════════════════════════
+
+window.ceoDashboardData = {
+  students: [],
+  coaches: [],
+  payments: [],
+  attendance: [],
+  events: [],
+  batches: [],
+  homework: [],
+};
+
+async function fetchCeoDashboardData() {
+  const results = await Promise.allSettled([
+    apiCall("/api/students?limit=1000"),
+    apiCall("/api/coaches"),
+    apiCall("/api/payments?order=payment_date.desc&limit=1000"),
+    apiCall("/api/attendance"),
+    apiCall("/api/events"),
+    apiCall("/api/batches"),
+    apiCall("/api/homework?view=submissions"),
+  ]);
+
+  const parse = (r) => {
+    if (r.status === "fulfilled" && r.value.ok) return r.value.json().catch(() => ({}));
+    return {};
+  };
+
+  const [sd, cd, pd, ad, ed, bd, hd] = await Promise.all(results.map(parse));
+
+  // Fallback to globally loaded data if the API endpoint returns empty/unexpected.
+  window.ceoDashboardData.students = Array.isArray(sd.data) ? sd.data : (Array.isArray(sd) ? sd : (Array.isArray(window.allStudents) ? window.allStudents : []));
+  window.ceoDashboardData.coaches = Array.isArray(cd.data) ? cd.data : (Array.isArray(cd) ? cd : (Array.isArray(window.allCoaches) ? window.allCoaches : []));
+  window.ceoDashboardData.payments = Array.isArray(pd.data) ? pd.data : (Array.isArray(pd) ? pd : (Array.isArray(window.allPayments) ? window.allPayments : []));
+  window.ceoDashboardData.attendance = Array.isArray(ad.data) ? ad.data : (Array.isArray(ad) ? ad : (Array.isArray(window.allAttendance) ? window.allAttendance : []));
+  window.ceoDashboardData.events = Array.isArray(ed.data) ? ed.data : (Array.isArray(ed) ? ed : (Array.isArray(window.eventsData) ? window.eventsData : []));
+  window.ceoDashboardData.batches = Array.isArray(bd.data) ? bd.data : (Array.isArray(bd) ? bd : (Array.isArray(window.allBatches) ? window.allBatches : []));
+  window.ceoDashboardData.homework = Array.isArray(hd.data) ? hd.data : (Array.isArray(hd) ? hd : (Array.isArray(window.allHomework) ? window.allHomework : []));
+}
+
+function getCurrentMonthStr() {
+  const now = new Date();
+  return now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0");
+}
+
+function getStudentRating(s) {
+  return Number(s.rating || s.elo || s.current_elo || 800) || 800;
+}
+
+function getStudentLevelName(s) {
+  const lvl = String(s.level || s.level_name || "Beginner").trim();
+  return lvl || "Beginner";
+}
+
+function renderCeoDashboard(silent) {
+  // Guard against duplicate/rapid re-renders (setPage is wrapped twice in coach.js)
+  if (window._ceoRendering) return;
+  window._ceoRendering = true;
+
+  const d = window.ceoDashboardData;
+  const now = new Date();
+  const monthStr = getCurrentMonthStr();
+  const monthStart = now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0") + "-01";
+
+  // ── Students ──
+  const allStudents = d.students;
+  const activeStudents = allStudents.filter((s) => {
+    const st = String(s.status || "active").toLowerCase();
+    return st !== "inactive" && st !== "archived";
+  });
+  const activeThisMonth = activeStudents.filter((s) => {
+    const ed = String(s.enrollment_date || "").slice(0, 7);
+    return ed <= monthStr;
+  });
+
+  // ── Coaches ──
+  const allCoaches = d.coaches;
+  const activeCoaches = allCoaches.filter((c) => {
+    const st = String(c.status || "active").toLowerCase();
+    return st !== "inactive" && st !== "archived";
+  });
+  const coachesOnLeave = allCoaches.filter((c) => {
+    const st = String(c.status || "active").toLowerCase();
+    return st === "leave" || st === "on_leave" || st === "sabbatical";
+  });
+
+  // ── Payments / Revenue ──
+  const allPayments = d.payments;
+  const currentMonthPayments = allPayments.filter((p) => {
+    const pd = String(p.payment_date || p.created_at || p.date || "").slice(0, 7);
+    return pd === monthStr;
+  });
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const lastMonthStr = lastMonth.getUTCFullYear() + "-" + String(lastMonth.getUTCMonth() + 1).padStart(2, "0");
+  const lastMonthPayments = allPayments.filter((p) => {
+    const pd = String(p.payment_date || p.created_at || p.date || "").slice(0, 7);
+    return pd === lastMonthStr;
+  });
+
+  const revenueThisMonth = currentMonthPayments.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0);
+  const revenueLastMonth = lastMonthPayments.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0);
+  const revenuePct = revenueLastMonth > 0 ? Math.round(((revenueThisMonth - revenueLastMonth) / revenueLastMonth) * 100) : 0;
+
+  // ── Attendance ──
+  const allAttendance = d.attendance;
+  const attendanceThisMonth = allAttendance.filter((a) => String(a.date || "").slice(0, 7) === monthStr);
+  const presentCount = attendanceThisMonth.filter((a) => String(a.status || "").toLowerCase() === "present").length;
+  const totalMarked = attendanceThisMonth.length;
+  const completionRate = totalMarked > 0 ? Math.round((presentCount / totalMarked) * 100) : 0;
+
+  // ── Homework ──
+  const allHomework = d.homework;
+  const completedHw = allHomework.filter((h) => String(h.status || "").toLowerCase() === "completed").length;
+  const totalHw = allHomework.length;
+  const homeworkRate = totalHw > 0 ? Math.round((completedHw / totalHw) * 100) : 0;
+
+  // ── Coach Rating ── (clamp values > 5 — those are chess ELO, not a 1–5 rating)
+  const coachRatings = allCoaches.map((c) => {
+    const r = Number(c.rating || c.coach_rating || 4.6);
+    return r > 5 ? 4.6 : (isNaN(r) || r < 1 ? 4.6 : r);
+  });
+  const avgCoachRating = coachRatings.length > 0 ? (coachRatings.reduce((a, b) => a + b, 0) / coachRatings.length).toFixed(1) : 4.6;
+
+  // ── Fee Ring ──
+  const paidStudents = activeStudents.filter((s) => {
+    const st = String(s.payment_status || s.fee_status || "").toLowerCase();
+    return st === "paid";
+  }).length;
+  const pendingStudents = activeStudents.filter((s) => {
+    const st = String(s.payment_status || s.fee_status || "").toLowerCase();
+    return st === "pending" || st === "due";
+  }).length;
+  const overdueStudents = activeStudents.filter((s) => {
+    const st = String(s.payment_status || s.fee_status || "").toLowerCase();
+    return st === "overdue";
+  }).length;
+  const totalActiveForFee = activeStudents.length || 1;
+  const paidPct = Math.round((paidStudents / totalActiveForFee) * 100);
+  const pendingPct = Math.round((pendingStudents / totalActiveForFee) * 100);
+  const overduePct = Math.round((overdueStudents / totalActiveForFee) * 100);
+
+  // ── Students by Level ──
+  const levels = { Beginner: 0, Intermediate: 0, Advanced: 0 };
+  activeStudents.forEach((s) => {
+    const lvl = getStudentLevelName(s);
+    if (levels[lvl] !== undefined) levels[lvl]++;
+    else levels.Beginner++;
+  });
+
+  // ── Students by Coach ──
+  const coachStudentMap = {};
+  activeStudents.forEach((s) => {
+    const cid = String(s.coach_id || s.coachId || "unassigned");
+    coachStudentMap[cid] = (coachStudentMap[cid] || 0) + 1;
+  });
+  const coachStudentSorted = Object.entries(coachStudentMap)
+    .map(([cid, count]) => {
+      const coach = allCoaches.find((c) => String(c.id) === cid || String(c.coach_id) === cid);
+      return { name: coach ? (coach.name || coach.full_name || "Unknown Coach") : "Unassigned", count };
+    })
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+
+  // ── Events (upcoming) ──
+  const upcomingEvents = d.events
+    .filter((e) => {
+      const ed = String(e.event_date || e.date || e.start_date || "").slice(0, 10);
+      return ed >= now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0") + "-" + String(now.getUTCDate()).padStart(2, "0");
+    })
+    .slice(0, 5);
+
+  // ── Update Stat Cards ──
+  const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  const centersList = window.allCenters || allCenters || [];
+  const activeCenters = centersList.filter((c) => String(c.status || "active").toLowerCase() !== "inactive").length;
+  setText("ceo-total-students", activeStudents.length);
+  setText("ceo-students-badge", `+${activeThisMonth.length} this month`);
+  setText("ceo-total-centers", activeCenters);
+  setText("ceo-centers-badge", `${activeCenters} active`);
+  setText("ceo-total-coaches", activeCoaches.length);
+  setText("ceo-coaches-badge", `${coachesOnLeave.length} on leave`);
+  setText("ceo-monthly-revenue", `₹${revenueThisMonth.toLocaleString()}`);
+  setText("ceo-revenue-badge", `${revenuePct >= 0 ? "+" : ""}${revenuePct}% vs last month`);
+  setText("ceo-completion-pct", completionRate + "%");
+  setText("ceo-homework-pct", homeworkRate + "%");
+  setText("ceo-coach-rating", avgCoachRating + " / 5");
+  renderStarRating("ceo-coach-stars", avgCoachRating);
+  setText("ceo-hr-pending", coachesOnLeave.length);
+  setText("ceo-fee-paid", paidPct + "%");
+  setText("ceo-fee-pending", pendingPct + "%");
+  setText("ceo-fee-overdue", overduePct + "%");
+
+  // ── Charts ──
+  const isLightTheme = document.body.dataset.theme === "light";
+  const chartTextColor = isLightTheme ? "#475569" : "#94a3b8";
+  const chartGridColor = isLightTheme ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.05)";
+  const chartCfg = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { position: "bottom", labels: { color: chartTextColor, font: { family: "Syne" } } } },
+  };
+
+  // Destroy any existing CEO chart instances to prevent "Canvas is already in use"
+  // errors when re-navigating to the CEO dashboard.
+  if (!window.ceoChartInstances) window.ceoChartInstances = {};
+  Object.values(window.ceoChartInstances).forEach((chart) => {
+    try { if (chart && typeof chart.destroy === "function") chart.destroy(); } catch (_) {}
+  });
+  window.ceoChartInstances = {};
+
+  // Level Donut
+  const lvlCtx = $("ceo-chart-levels");
+  if (lvlCtx) {
+    window.ceoChartInstances.levels = new Chart(lvlCtx.getContext("2d"), {
+      type: "doughnut",
+      data: {
+        labels: ["Beginner", "Intermediate", "Advanced"],
+        datasets: [{
+          data: [levels.Beginner, levels.Intermediate, levels.Advanced],
+          backgroundColor: ["#60a5fa", "#a78bfa", "#34d399"],
+          borderWidth: 0,
+        }],
+      },
+      options: { ...chartCfg, cutout: "70%", plugins: { ...chartCfg.plugins, tooltip: { enabled: true } } },
+    });
+  }
+
+  // Revenue Trend Line (6 months)
+  const revCtx = $("ceo-chart-revenue");
+  if (revCtx) {
+    const revLabels = [];
+    const revData = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const m = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+      revLabels.push(m);
+      const mp = allPayments.filter((p) => String(p.payment_date || p.created_at || p.date || "").slice(0, 7) === m);
+      revData.push(mp.reduce((a, p) => a + (Number(p.amount || p.fee || 0) || 0), 0));
+    }
+    window.ceoChartInstances.revenue = new Chart(revCtx.getContext("2d"), {
+      type: "line",
+      data: { labels: revLabels, datasets: [{ label: "Revenue", data: revData, borderColor: "#fbbf24", backgroundColor: "rgba(251,191,36,0.1)", fill: true, tension: 0.4, pointRadius: 4 }] },
+      options: { ...chartCfg, scales: { y: { grid: { color: chartGridColor }, ticks: { color: chartTextColor } }, x: { grid: { display: false }, ticks: { color: chartTextColor } } } },
+    });
+  }
+
+  // In/Out Bar (6 months)
+  const ioCtx = $("ceo-chart-inout");
+  if (ioCtx) {
+    const inLabels = [];
+    const inData = [];
+    const outData = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const m = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+      inLabels.push(m);
+      const joined = allStudents.filter((s) => String(s.enrollment_date || "").slice(0, 7) === m).length;
+      const left = allStudents.filter((s) => String(s.status || "").toLowerCase() === "inactive" && String(s.enrollment_date || "").slice(0, 7) === m).length;
+      inData.push(joined);
+      outData.push(left);
+    }
+    window.ceoChartInstances.inout = new Chart(ioCtx.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: inLabels,
+        datasets: [
+          { label: "In", data: inData, backgroundColor: "#34d399" },
+          { label: "Out", data: outData, backgroundColor: "#ef4444" },
+        ],
+      },
+      options: { ...chartCfg, scales: { y: { beginAtZero: true, grid: { color: chartGridColor }, ticks: { color: chartTextColor } }, x: { grid: { display: false }, ticks: { color: chartTextColor } } } },
+    });
+  }
+
+  // Completion Progress (circular)
+  drawCircularProgress("ceo-kpi-completion", completionRate, "#60a5fa");
+  drawCircularProgress("ceo-kpi-homework", homeworkRate, "#34d399");
+
+  // Coach-wise Student Bar
+  const csCtx = $("ceo-chart-centers");
+  if (csCtx) {
+    window.ceoChartInstances.coachStudents = new Chart(csCtx.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: coachStudentSorted.map((c) => c.name),
+        datasets: [{ label: "Students", data: coachStudentSorted.map((c) => c.count), backgroundColor: ["#60a5fa","#a78bfa","#34d399","#fbbf24","#ef4444","#818cf8","#fb7185","#34d399","#a78bfa","#60a5fa"] }],
+      },
+      options: { ...chartCfg, indexAxis: "y", scales: { x: { beginAtZero: true, grid: { color: chartGridColor }, ticks: { color: chartTextColor } }, y: { grid: { display: false }, ticks: { color: chartTextColor } } } },
+    });
+  }
+
+  // Fee Ring
+  const feeCtx = $("ceo-chart-fees");
+  if (feeCtx) {
+    window.ceoChartInstances.feeRing = new Chart(feeCtx.getContext("2d"), {
+      type: "doughnut",
+      data: {
+        labels: ["Paid", "Pending", "Overdue"],
+        datasets: [{
+          data: [paidPct, pendingPct, overduePct],
+          backgroundColor: ["#34d399", "#fbbf24", "#ef4444"],
+          borderWidth: 0,
+        }],
+      },
+      options: { ...chartCfg, cutout: "75%", plugins: { ...chartCfg.plugins, tooltip: { enabled: false } } },
+    });
+  }
+
+  // Tournaments List
+  const tl = $("ceo-tournaments-list");
+  if (tl) {
+    if (upcomingEvents.length === 0) {
+      tl.innerHTML = '<div style="text-align:center; padding:30px 10px; color:var(--ivory-dim); font-size:13px;">No upcoming tournaments</div>';
+    } else {
+      tl.innerHTML = upcomingEvents.map((e) => `
+        <div class="ceo-tournament-item">
+          <div class="ceo-tournament-date">${String(e.event_date || e.date || e.start_date || "").slice(0, 10)}</div>
+          <div class="ceo-tournament-info">
+            <div class="ceo-tournament-name">${escapeHtml(e.title || e.name || "Untitled Event")}</div>
+            <div class="ceo-tournament-meta">${String(e.event_date || e.date || e.start_date || "").slice(0, 10)}</div>
+          </div>
+          <div class="ceo-tournament-badge">${e.registration_count || e.registrations || 0} 👥</div>
+        </div>
+      `).join("");
+    }
+  }
+
+  if (!silent && window.toast) window.toast("CEO Dashboard loaded", "success");
+  window._ceoRendering = false;
+}
+
+// ── CEO PROGRESS TRACKER ─────────────────────────────────────────
+// Live academy activity from /api/audit?scope=progress&meta=1: server-filtered
+// rows plus one-roundtrip analytics (14-day trend, top contributors, top
+// actions, type chips). Falls back to the local audit mirror when the API is
+// unreachable so the tracker keeps working offline.
+
+const PROGRESS_TYPE_MAP = {
+  students: "student",
+  student: "student",
+  coaches: "coach",
+  coach: "coach",
+  coach_feedback: "coach",
+  payments: "payment",
+  payment: "payment",
+  attendance: "attendance",
+  homework: "homework",
+  homework_assignments: "homework",
+  homework_submissions: "homework",
+  batches: "batch",
+  batch: "batch",
+  events: "event",
+  event: "event",
+  centers: "center",
+  center: "center",
+  staff: "staff",
+  departments: "staff",
+  department: "staff",
+};
+
+const PROGRESS_PAYMENT_ACTIONS = ["payment_paid", "payment_unpaid", "skip_month", "unskip_month", "inform_parent"];
+
+const PROGRESS_TYPE_LABELS = {
+  student: "Student",
+  coach: "Coach",
+  payment: "Payment / Fee",
+  attendance: "Attendance",
+  homework: "Homework",
+  batch: "Batch",
+  event: "Event",
+  center: "Center",
+  staff: "Staff / Dept",
+  activity: "Activity",
+};
+
+const PROGRESS_TYPE_ICONS = {
+  student: "👨‍🎓",
+  coach: "👨‍🏫",
+  payment: "💰",
+  attendance: "📋",
+  homework: "📚",
+  batch: "👥",
+  event: "🏆",
+  center: "🏫",
+  staff: "🧑‍💼",
+  activity: "📝",
+};
+
+const PROGRESS_ACTION_LABELS = {
+  inform_parent: "Fee reminder",
+  payment_paid: "Payment paid",
+  payment_unpaid: "Payment unpaid",
+  skip_month: "Month skipped",
+  unskip_month: "Skip removed",
+  create: "Created",
+  insert: "Created",
+  update: "Updated",
+  delete: "Removed",
+  remove: "Removed",
+  deleted: "Removed",
+  archive: "Archived",
+  archived: "Archived",
+  login_success: "Signed in",
+  login_failed: "Sign-in failed",
+};
+
+const PROGRESS_TYPE_ORDER = ["student", "coach", "payment", "attendance", "homework", "batch", "event", "center", "staff", "activity"];
+const PROGRESS_CACHE_TTL = 45000;
+const PROGRESS_AUTO_REFRESH_MS = 60000;
+
+window.ceoProgPage = 1;
+window.ceoProgPageSize = 20;
+
+const _ceoProgState = {
+  data: null,
+  dataKey: "",
+  loading: false,
+  error: null,
+  fallback: false,
+  notice: null,
+  seq: 0,
+  cache: new Map(),
+  searchTimer: null,
+  autoTimer: null,
+  lastFetchAt: 0,
+};
+window._ceoProgState = _ceoProgState;
+
+function ceoProgEsc(value) {
+  return escapeHtml(value === null || value === undefined ? "" : String(value))
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function ceoProgTypeOf(row) {
+  if (!row) return "activity";
+  const explicit = String(row.activity_type || "").toLowerCase();
+  if (explicit && explicit !== "activity" && PROGRESS_TYPE_LABELS[explicit]) return explicit;
+  const table = String(row.table_name || row.table || "").toLowerCase();
+  const action = String(row.action || "").toLowerCase();
+  if (table === "students" || table === "student") {
+    return PROGRESS_PAYMENT_ACTIONS.indexOf(action) !== -1 ? "payment" : "student";
+  }
+  return PROGRESS_TYPE_MAP[table] || (explicit === "activity" ? "activity" : "activity");
+}
+
+function ceoProgRelativeTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "";
+  const diff = Date.now() - d.getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return mins + " min ago";
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return days + " days ago";
+  if (days < 30) return Math.floor(days / 7) + (Math.floor(days / 7) === 1 ? " week ago" : " weeks ago");
+  const months = Math.floor(days / 30);
+  if (months < 12) return months + (months === 1 ? " month ago" : " months ago");
+  const years = Math.floor(months / 12);
+  return years + (years === 1 ? " year ago" : " years ago");
+}
+
+function ceoProgMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "";
+  try {
+    return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  } catch (_) {
+    return "₹" + String(n);
+  }
+}
+
+function ceoProgParseValue(v) {
+  if (!v) return null;
+  if (typeof v === "object") return v;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+      try { return JSON.parse(t); } catch (_) { return null; }
+    }
+  }
+  return null;
+}
+
+function ceoProgCleanText(v, max) {
+  if (v === null || v === undefined) return "";
+  let s = typeof v === "string" ? v : (typeof v === "object" ? "" : String(v));
+  s = s.replace(/\s+/g, " ").trim();
+  if (max && s.length > max) s = s.slice(0, max - 1).trimEnd() + "…";
+  return s;
+}
+
+function ceoProgMonthLabel(raw) {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const s = String(raw).trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?(?:[T\s].*)?$/);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, 1);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  }
+  m = s.match(/^(\d{1,2})[\/-](\d{4})$/);
+  if (m) {
+    const d = new Date(Number(m[2]), Number(m[1]) - 1, 1);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  }
+  return s;
+}
+
+function ceoProgChannelLabel(raw) {
+  const s = ceoProgCleanText(raw, 24);
+  if (!s) return "";
+  const key = s.toLowerCase();
+  const map = { whatsapp: "WhatsApp", sms: "SMS", email: "Email", call: "Call", phone: "Phone", app: "App", portal: "Portal" };
+  return map[key] || (s.charAt(0).toUpperCase() + s.slice(1));
+}
+
+function ceoProgDateLabel(raw) {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const s = String(raw).trim();
+  if (!s) return "";
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + "T00:00:00" : s);
+  if (isNaN(d.getTime())) return ceoProgCleanText(s, 28);
+  try {
+    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  } catch (_) {
+    return s;
+  }
+}
+
+function ceoProgActionLabel(action) {
+  const raw = String(action || "").trim();
+  if (!raw) return "Updated";
+  const key = raw.toLowerCase();
+  if (PROGRESS_ACTION_LABELS[key]) return PROGRESS_ACTION_LABELS[key];
+  const cleaned = raw.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function ceoProgChangedFields(oldVal, newVal) {
+  const out = [];
+  const o = oldVal && typeof oldVal === "object" && !Array.isArray(oldVal) ? oldVal : {};
+  const n = newVal && typeof newVal === "object" && !Array.isArray(newVal) ? newVal : {};
+  const skip = { updated_at: 1, created_at: 1, updatedat: 1, createdat: 1, timestamp: 1 };
+  const fmt = (v) => {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "object") {
+      try {
+        const compact = JSON.stringify(v);
+        return compact.length > 28 ? compact.slice(0, 27) + "…" : compact;
+      } catch (_) { return "…"; }
+    }
+    const s = String(v).replace(/\s+/g, " ").trim();
+    const empty = !s || s === "null" || s === "undefined";
+    return empty ? "—" : (s.length > 28 ? s.slice(0, 27) + "…" : s);
+  };
+  const isPair = (v) => v && typeof v === "object" && !Array.isArray(v)
+    && Object.keys(v).length > 0
+    && Object.keys(v).every((k) => k === "old" || k === "new")
+    && (Object.prototype.hasOwnProperty.call(v, "old") || Object.prototype.hasOwnProperty.call(v, "new"));
+  const seen = {};
+  // Explicit { old, new } envelopes (student field edits)
+  Object.keys(o).forEach((k) => {
+    if (skip[String(k).toLowerCase()] || !isPair(o[k])) return;
+    seen[k] = true;
+    const prev = o[k].old;
+    const next = Object.prototype.hasOwnProperty.call(o[k], "new")
+      ? o[k].new
+      : (Object.prototype.hasOwnProperty.call(n, k) ? n[k] : undefined);
+    if (JSON.stringify(prev) !== JSON.stringify(next)) out.push(k + ": " + fmt(prev) + " → " + fmt(next));
+  });
+  // Snapshot diffs (new_value vs old_value)
+  Object.keys(n).forEach((k) => {
+    if (seen[k] || skip[String(k).toLowerCase()]) return;
+    const next = n[k];
+    if (isPair(next)) {
+      if (JSON.stringify(next.old) !== JSON.stringify(next.new)) out.push(k + ": " + fmt(next.old) + " → " + fmt(next.new));
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(o, k)) return;
+    if (isPair(o[k])) return;
+    if (JSON.stringify(o[k]) === JSON.stringify(next)) return;
+    out.push(k + ": " + fmt(o[k]) + " → " + fmt(next));
+  });
+  return out;
+}
+
+function ceoProgDescribe(row) {
+  const type = ceoProgTypeOf(row);
+  const label = PROGRESS_TYPE_LABELS[type] || "Activity";
+  const actionRaw = String(row.action || "").trim();
+  const action = actionRaw.toLowerCase();
+  const nvRaw = ceoProgParseValue(row.new_value);
+  const ovRaw = ceoProgParseValue(row.old_value);
+  const nv = nvRaw && typeof nvRaw === "object" && !Array.isArray(nvRaw) ? nvRaw : {};
+  const ov = ovRaw && typeof ovRaw === "object" && !Array.isArray(ovRaw) ? ovRaw : {};
+  const primaryName = ceoProgCleanText(
+    nv.name || nv.full_name || nv.title || nv.student || ov.name || ov.full_name || ov.title || ov.student || "",
+    60
+  );
+  const context = [];
+  let main = "";
+
+  if (action === "inform_parent") {
+    const amt = ceoProgMoney(nv.amount);
+    main = amt ? `Fee reminder sent · ${amt}` : "Fee reminder sent";
+    const student = ceoProgCleanText(nv.student || "", 60);
+    if (student) context.push(student);
+    const via = ceoProgChannelLabel(nv.channel || nv.method || "");
+    if (via) context.push("via " + via);
+  } else if (action === "payment_paid" || action === "payment_unpaid") {
+    const amt = ceoProgMoney(nv.amount);
+    if (action === "payment_paid") main = amt ? `Payment received · ${amt}` : "Payment received";
+    else main = amt ? `Payment marked unpaid · ${amt}` : "Payment marked unpaid";
+    const month = ceoProgMonthLabel(nv.month || ov.month || nv.payment_month || nv.payment_date);
+    if (month) context.push(month);
+    const student = ceoProgCleanText(nv.student || nv.name || "", 60);
+    if (student) context.push(student);
+  } else if (action === "skip_month" || action === "unskip_month") {
+    const month = ceoProgMonthLabel(nv.month || ov.month);
+    main = (action === "skip_month" ? "Month skipped" : "Month skip removed") + (month ? " · " + month : "");
+    if (primaryName) context.push(primaryName);
+  } else if (action === "create" || action === "insert" || action === "add") {
+    if (type === "batch") {
+      main = primaryName ? `Batch created · ${primaryName}` : "Batch created";
+      if (nv.time_slot) context.push(ceoProgCleanText(nv.time_slot, 32));
+      if (nv.days) context.push(ceoProgCleanText(nv.days, 32));
+      if (nv.student_count !== undefined && nv.student_count !== null) context.push(`${nv.student_count} students`);
+    } else if (type === "event") {
+      main = primaryName ? `Event created · ${primaryName}` : "Event created";
+      const when = ceoProgDateLabel(nv.event_date);
+      if (when) context.push(when);
+    } else if (type === "student") {
+      main = primaryName ? `Student added · ${primaryName}` : "Student added";
+    } else if (type === "coach") {
+      main = primaryName ? `Coach added · ${primaryName}` : "Coach added";
+    } else if (type === "center") {
+      main = primaryName ? `Center created · ${primaryName}` : "Center created";
+    } else if (type === "staff") {
+      main = primaryName ? `Staff member added · ${primaryName}` : "Staff member added";
+    } else if (type === "payment") {
+      main = primaryName ? `Payment logged · ${primaryName}` : "Payment logged";
+      const amt = ceoProgMoney(nv.amount);
+      if (amt) context.push(amt);
+    } else if (type === "homework") {
+      main = primaryName ? `Homework added · ${primaryName}` : "Homework added";
+    } else {
+      main = `${label} added`;
+    }
+  } else if (action === "update" || action === "edit" || action === "modify" || action === "") {
+    const noun = type === "staff" ? "Staff member" : label;
+    main = primaryName ? `${noun} updated · ${primaryName}` : `${noun} updated`;
+    const changes = ceoProgChangedFields(ovRaw, nvRaw);
+    if (changes.length) {
+      context.push(changes.slice(0, 2).join("; ") + (changes.length > 2 ? ` +${changes.length - 2} more` : ""));
+    } else if (type === "batch") {
+      if (nv.time_slot) context.push(ceoProgCleanText(nv.time_slot, 32));
+      if (nv.days) context.push(ceoProgCleanText(nv.days, 32));
+      if (nv.student_count !== undefined && nv.student_count !== null) context.push(`${nv.student_count} students`);
+    } else if (type === "event") {
+      const when = ceoProgDateLabel(nv.event_date);
+      if (when) context.push(when);
+      const fee = ceoProgMoney(nv.fee);
+      if (fee && Number(nv.fee) > 0) context.push("Fee " + fee);
+    }
+  } else if (action === "delete" || action === "remove" || action === "deleted") {
+    const noun = type === "staff" ? "Staff member" : label;
+    main = primaryName ? `${noun} removed · ${primaryName}` : `${noun} removed`;
+  } else if (action === "archive" || action === "archived") {
+    main = primaryName ? `${label} archived · ${primaryName}` : `${label} archived`;
+    const archiveKey = ceoProgCleanText(nv.archiveKey || ov.archiveKey, 34);
+    if (archiveKey) context.push(archiveKey);
+  } else {
+    main = `${label} · ${ceoProgActionLabel(actionRaw)}`;
+    if (primaryName) context.push(primaryName);
+  }
+
+  return { main, context };
+}
+
+function ceoProgGetFilters() {
+  const typeEl = $("ceo-prog-type-filter");
+  const dateEl = $("ceo-prog-date-filter");
+  const searchEl = $("ceo-prog-search");
+  const sizeEl = $("ceo-prog-page-size");
+  let pageSize = Number(sizeEl ? sizeEl.value : window.ceoProgPageSize) || 20;
+  if ([20, 50, 100].indexOf(pageSize) === -1) pageSize = 20;
+  window.ceoProgPageSize = pageSize;
+  return {
+    type: typeEl && typeEl.value ? typeEl.value : "all",
+    date: dateEl && dateEl.value ? dateEl.value.slice(0, 10) : "",
+    q: searchEl ? searchEl.value.trim().slice(0, 120) : "",
+    limit: pageSize,
+  };
+}
+
+function ceoProgBuildUrl(filters, page) {
+  const params = [
+    "scope=progress",
+    "meta=1",
+    "limit=" + filters.limit,
+    "offset=" + ((page - 1) * filters.limit),
+  ];
+  if (filters.type && filters.type !== "all") params.push("types=" + encodeURIComponent(filters.type));
+  if (filters.q) params.push("q=" + encodeURIComponent(filters.q));
+  if (filters.date) params.push("date=" + encodeURIComponent(filters.date));
+  return "/api/audit?" + params.join("&");
+}
+
+function ceoProgBuildFallback(filters, page) {
+  let logs = [];
+  try {
+    logs = JSON.parse(localStorage.getItem("audit_logs") || "[]");
+  } catch (_) {
+    logs = [];
+  }
+  if (!Array.isArray(logs)) logs = [];
+  const scoped = logs
+    .map((l) => ({
+      ...l,
+      table_name: l.table_name || l.table || "",
+      record_id: l.record_id || l.recordId || "",
+      user_name: l.user_name || l.user || "system",
+      user_role: l.user_role || "system",
+    }))
+    .filter((l) => {
+      const t = String(l.table_name || "").toLowerCase();
+      if (!t || t === "auth" || t === "monthly_reconciliations" || t === "achievements") return false;
+      return true;
+    })
+    .map((l) => ({ ...l, activity_type: ceoProgTypeOf(l) }))
+    .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+
+  const q = filters.q.toLowerCase();
+  const period = scoped.filter((l) => {
+    if (filters.date && String(l.timestamp || "").slice(0, 10) !== filters.date) return false;
+    if (!q) return true;
+    const hay = [
+      l.action, l.record_id, l.user_name, l.user_role, l.table_name,
+      JSON.stringify(l.new_value || ""), JSON.stringify(l.old_value || ""),
+    ].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+  const filtered = filters.type && filters.type !== "all"
+    ? period.filter((l) => l.activity_type === filters.type)
+    : period;
+
+  const byType = {};
+  period.forEach((l) => { byType[l.activity_type] = (byType[l.activity_type] || 0) + 1; });
+
+  const now = new Date();
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const dayKey = (ts) => {
+    const d = new Date(ts);
+    return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+  };
+  const dailyMap = {};
+  filtered.forEach((l) => {
+    const k = dayKey(l.timestamp);
+    if (k) dailyMap[k] = (dailyMap[k] || 0) + 1;
+  });
+  const daily = [];
+  for (let i = 13; i >= 0; i--) {
+    const k = new Date(todayStart - i * 86400000).toISOString().slice(0, 10);
+    daily.push({ date: k, count: dailyMap[k] || 0 });
+  }
+
+  const actionMap = {};
+  const userMap = {};
+  filtered.forEach((l) => {
+    const act = String(l.action || "update").trim() || "update";
+    const akey = l.activity_type + "\u0000" + act;
+    if (!actionMap[akey]) actionMap[akey] = { action: act, type: l.activity_type, count: 0 };
+    actionMap[akey].count++;
+    const uname = l.user_name || "system";
+    const urole = l.user_role || "system";
+    const ukey = uname + "\u0000" + urole;
+    if (!userMap[ukey]) userMap[ukey] = { name: uname, role: urole, count: 0 };
+    userMap[ukey].count++;
+  });
+  const topActions = Object.values(actionMap)
+    .sort((a, b) => b.count - a.count || a.action.localeCompare(b.action))
+    .slice(0, 6);
+  const topUsers = Object.values(userMap)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 5);
+  let busiest = null;
+  Object.keys(dailyMap).forEach((k) => {
+    if (!busiest || dailyMap[k] > busiest.count) busiest = { date: k, count: dailyMap[k] };
+  });
+
+  const total = filtered.length;
+  const offset = (page - 1) * filters.limit;
+  const rows = filtered.slice(offset, offset + filters.limit);
+  const timeOf = (l) => new Date(l.timestamp || 0).getTime();
+  const overallTotal = scoped.length;
+  const todayTotal = scoped.filter((l) => {
+    const t = timeOf(l);
+    return t >= todayStart && t < todayStart + 86400000;
+  }).length;
+  const weekTotal = scoped.filter((l) => timeOf(l) >= todayStart - 6 * 86400000).length;
+  const monthTotal = scoped.filter((l) => timeOf(l) >= monthStart).length;
+
+  return {
+    data: rows,
+    rows,
+    total,
+    limit: filters.limit,
+    offset,
+    hasMore: offset + rows.length < total,
+    overallTotal,
+    todayTotal,
+    weekTotal,
+    monthTotal,
+    stats: {
+      filteredTotal: total,
+      allTimeTotal: overallTotal,
+      todayTotal,
+      weekTotal,
+      monthTotal,
+      byType,
+      byAction: topActions,
+      byUser: topUsers,
+      daily,
+      busiestDay: busiest,
+      partial: true,
+    },
+    generatedAt: new Date().toISOString(),
+    _fallback: true,
+  };
+}
+
+function ceoProgRenderLoading() {
+  const listEl = $("ceo-progress-list");
+  const statusEl = $("ceo-prog-status");
+  const paginationEl = $("ceo-prog-pagination");
+  if (listEl) listEl.innerHTML = '<div class="ceo-progress-loading"><span class="spinner"></span><span>Loading live activity…</span></div>';
+  if (statusEl) statusEl.innerHTML = '<span class="spinner" style="width:12px;height:12px;border-width:2px"></span><span>Loading live activity…</span>';
+  if (paginationEl) paginationEl.style.display = "none";
+  const noticeEl = $("ceo-prog-notice");
+  if (noticeEl) { noticeEl.style.display = "none"; noticeEl.innerHTML = ""; }
+}
+
+function ceoProgRenderSummary(data, filters) {
+  const el = $("ceo-prog-summary");
+  if (!el) return;
+  const byType = (data.stats && data.stats.byType) || {};
+  const entries = Object.keys(byType).filter((k) => k !== "auth" && Number(byType[k]) > 0);
+  if (!entries.length) {
+    el.innerHTML = '<div class="ceo-progress-summary-empty">No activity to summarize for these filters.</div>';
+    return;
+  }
+  entries.sort((a, b) => {
+    const ia = PROGRESS_TYPE_ORDER.indexOf(a);
+    const ib = PROGRESS_TYPE_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+  const sum = entries.reduce((acc, k) => acc + Number(byType[k] || 0), 0);
+  const chips = [];
+  chips.push(`<button type="button" class="ceo-progress-summary-chip${filters.type === "all" ? " active" : ""}" onclick="window.ceoProgToggleType('all')" aria-pressed="${filters.type === "all"}" title="Show all activity types">
+    <span class="ceo-chip-icon">📊</span><span>All</span><span class="ceo-chip-count">${sum.toLocaleString("en-IN")}</span>
+  </button>`);
+  entries.forEach((key) => {
+    const count = Number(byType[key] || 0);
+    const label = PROGRESS_TYPE_LABELS[key] || key;
+    const icon = PROGRESS_TYPE_ICONS[key] || "📝";
+    const active = filters.type === key;
+    chips.push(`<button type="button" class="ceo-progress-summary-chip${active ? " active" : ""}" onclick="window.ceoProgToggleType('${ceoProgEsc(key)}')" aria-pressed="${active}" title="Filter by ${ceoProgEsc(label)}">
+      <span class="ceo-chip-icon">${icon}</span><span>${ceoProgEsc(label)}</span><span class="ceo-chip-count">${count.toLocaleString("en-IN")}</span>
+    </button>`);
+  });
+  if (filters.type !== "all" && !Object.prototype.hasOwnProperty.call(byType, filters.type)) {
+    const label = PROGRESS_TYPE_LABELS[filters.type] || filters.type;
+    chips.push(`<button type="button" class="ceo-progress-summary-chip active" onclick="window.ceoProgToggleType('all')" aria-pressed="true" title="Clear type filter">
+      <span class="ceo-chip-icon">${PROGRESS_TYPE_ICONS[filters.type] || "📝"}</span><span>${ceoProgEsc(label)}</span><span class="ceo-chip-count">0</span>
+    </button>`);
+  }
+  el.innerHTML = chips.join("");
+}
+
+function ceoProgRenderAnalytics(data) {
+  const stats = data.stats || {};
+
+  // 14-day trend
+  const daily = Array.isArray(stats.daily) ? stats.daily.slice(-14) : [];
+  const chartEl = $("ceo-trend-chart");
+  const trendTotalEl = $("ceo-trend-total");
+  const trendSubEl = $("ceo-trend-sub");
+  let todayKey = "";
+  try { todayKey = new Date().toISOString().slice(0, 10); } catch (_) { todayKey = ""; }
+  const total14 = daily.reduce((acc, d) => acc + (Number(d.count) || 0), 0);
+  const maxDay = daily.reduce((m, d) => Math.max(m, Number(d.count) || 0), 0);
+  let peak = null;
+  daily.forEach((d) => {
+    const c = Number(d.count) || 0;
+    if (c > 0 && (!peak || c > peak.count)) peak = { date: d.date, count: c };
+  });
+  if (trendTotalEl) trendTotalEl.textContent = total14.toLocaleString("en-IN");
+  if (trendSubEl) {
+    let sub = "Last 14 days";
+    if (peak) {
+      const pd = ceoProgDateLabel(peak.date);
+      if (pd) sub = `Last 14 days · Peak ${pd} (${peak.count})`;
+    }
+    trendSubEl.textContent = sub;
+  }
+  if (chartEl) {
+    if (!daily.length) {
+      chartEl.innerHTML = '<div class="ceo-analytics-empty">No daily trend available.</div>';
+    } else {
+      chartEl.innerHTML = daily.map((d) => {
+        const count = Number(d.count) || 0;
+        const pct = maxDay > 0 ? Math.max(4, Math.round((count / maxDay) * 100)) : 4;
+        const isToday = !!todayKey && d.date === todayKey;
+        const parts = String(d.date || "").split("-");
+        const label = parts.length === 3 ? String(Number(parts[2])) : String(d.date || "");
+        const cls = "ceo-trend-bar" + (count === 0 ? " is-zero" : "") + (count > 0 && count === maxDay ? " is-max" : "");
+        const title = `${d.date}: ${count} event${count === 1 ? "" : "s"}`;
+        return `<div class="ceo-trend-col${isToday ? " is-today" : ""}" title="${ceoProgEsc(title)}">
+          <div class="ceo-trend-bar-wrap"><div class="${cls}" style="height:${pct}%"></div></div>
+          <div class="ceo-trend-label">${ceoProgEsc(label)}</div>
+        </div>`;
+      }).join("");
+    }
+  }
+
+  // Top contributors
+  const contribEl = $("ceo-contributors");
+  const users = Array.isArray(stats.byUser) ? stats.byUser : [];
+  if (contribEl) {
+    if (!users.length) {
+      contribEl.innerHTML = '<div class="ceo-analytics-empty">No contributor data for these filters.</div>';
+    } else {
+      const maxU = Math.max.apply(null, users.map((u) => Number(u.count) || 0).concat([1]));
+      contribEl.innerHTML = users.map((u) => {
+        const name = String(u.name || "system");
+        const role = String(u.role || "system");
+        const count = Number(u.count) || 0;
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
+        const pct = Math.max(6, Math.round((count / maxU) * 100));
+        return `<div class="ceo-contributor" title="${ceoProgEsc(name + " · " + role + " · " + count + " actions")}">
+          <span class="ceo-contributor-avatar">${ceoProgEsc(initials)}</span>
+          <div class="ceo-contributor-main">
+            <div class="ceo-contributor-top">
+              <span class="ceo-contributor-name">${ceoProgEsc(name)}</span>
+              <span class="ceo-contributor-role">${ceoProgEsc(role)}</span>
+            </div>
+            <div class="ceo-contributor-track"><span class="ceo-contributor-fill" style="width:${pct}%"></span></div>
+          </div>
+          <span class="ceo-contributor-count">${count.toLocaleString("en-IN")}</span>
+        </div>`;
+      }).join("");
+    }
+  }
+
+  // Top actions
+  const actionsEl = $("ceo-top-actions");
+  const actions = Array.isArray(stats.byAction) ? stats.byAction : [];
+  if (actionsEl) {
+    if (!actions.length) {
+      actionsEl.innerHTML = '<div class="ceo-analytics-empty">No actions recorded for these filters.</div>';
+    } else {
+      actionsEl.innerHTML = actions.map((a) => {
+        const type = String(a.type || "activity");
+        const icon = PROGRESS_TYPE_ICONS[type] || "⚡";
+        const label = ceoProgActionLabel(a.action);
+        const count = Number(a.count) || 0;
+        return `<span class="ceo-action-chip" title="${ceoProgEsc((PROGRESS_TYPE_LABELS[type] || type) + " · " + label)}">
+          <span class="ceo-action-chip-icon">${icon}</span><span>${ceoProgEsc(label)}</span><span class="ceo-action-chip-count">${count.toLocaleString("en-IN")}</span>
+        </span>`;
+      }).join("");
+    }
+  }
+}
+
+function ceoProgRenderNotice(state) {
+  const el = $("ceo-prog-notice");
+  if (!el) return;
+  const notice = state.notice;
+  if (!notice || !notice.text) {
+    el.style.display = "none";
+    el.innerHTML = "";
+    el.className = "ceo-progress-notice";
+    return;
+  }
+  el.style.display = "flex";
+  el.className = "ceo-progress-notice" + (notice.kind === "error" ? " is-error" : "");
+  el.innerHTML = `<span>${ceoProgEsc(notice.text)}</span><button type="button" class="ceo-mini-btn" onclick="window.refreshCeoProgressTracker()">Retry</button>`;
+}
+
+function ceoProgRenderList(data, filters) {
+  const listEl = $("ceo-progress-list");
+  if (!listEl) return;
+  const rows = Array.isArray(data.data) ? data.data : [];
+  const startIdx = ((window.ceoProgPage || 1) - 1) * filters.limit;
+
+  if (!rows.length) {
+    const hasFilters = filters.type !== "all" || !!filters.q || !!filters.date;
+    listEl.innerHTML = `<div class="ceo-progress-empty">
+      <div>📭</div>
+      <div>No activity found</div>
+      <div>${hasFilters ? "Try adjusting your filters, search or date." : "Activity will appear here when students, coaches, fees, centers or other records change."}</div>
+    </div>`;
+    return;
+  }
+
+  listEl.innerHTML = `
+    <table class="ceo-activity-table">
+      <thead>
+        <tr>
+          <th style="width:48px">#</th>
+          <th>Activity</th>
+          <th style="width:150px">When</th>
+          <th style="width:150px">Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((row, i) => {
+          const type = ceoProgTypeOf(row);
+          const label = PROGRESS_TYPE_LABELS[type] || "Activity";
+          const icon = PROGRESS_TYPE_ICONS[type] || "📝";
+          const desc = ceoProgDescribe(row);
+          const ts = row.timestamp || "";
+          const dt = ts ? new Date(ts) : null;
+          const valid = dt && !isNaN(dt.getTime());
+          const dateStr = valid ? dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+          const timeStr = valid ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
+          const user = row.user_name || row.user || "system";
+          const role = row.user_role && row.user_role !== "system" ? row.user_role : "";
+          const recordId = row.record_id || row.recordId || "";
+          const metaBits = [];
+          (desc.context || []).forEach((c) => { if (c) metaBits.push(String(c)); });
+          metaBits.push("by " + user + (role ? " (" + role + ")" : ""));
+          if (recordId) metaBits.push("#" + String(recordId).slice(0, 8));
+          return `
+            <tr class="ceo-activity-row">
+              <td class="ceo-activity-index">${startIdx + i + 1}</td>
+              <td>
+                <div class="ceo-activity-main">
+                  <span class="ceo-activity-badge ceo-activity-type-${type}">
+                    ${icon} ${label}
+                  </span>
+                  <span class="ceo-activity-detail">
+                    <strong>${ceoProgEsc(desc.main)}</strong>
+                    <span class="ceo-activity-meta">${metaBits.map(ceoProgEsc).join(" · ")}</span>
+                  </span>
+                </div>
+              </td>
+              <td class="ceo-activity-relative">${ceoProgEsc(ceoProgRelativeTime(ts))}</td>
+              <td class="ceo-activity-datetime">${ceoProgEsc(dateStr)}<br>${ceoProgEsc(timeStr)}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+function ceoProgRenderPagination(data, filters) {
+  const el = $("ceo-prog-pagination");
+  if (!el) return;
+  const total = Number(data.total) || 0;
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  if (window.ceoProgPage > totalPages) window.ceoProgPage = totalPages;
+  if (window.ceoProgPage < 1) window.ceoProgPage = 1;
+  el.style.display = total > filters.limit ? "flex" : "none";
+  const prevBtn = $("ceo-prog-prev-btn");
+  const nextBtn = $("ceo-prog-next-btn");
+  const pageInfo = $("ceo-prog-page-info");
+  if (prevBtn) prevBtn.disabled = window.ceoProgPage <= 1;
+  if (nextBtn) nextBtn.disabled = window.ceoProgPage >= totalPages;
+  if (pageInfo) pageInfo.textContent = `Page ${window.ceoProgPage} of ${totalPages}`;
+  const sizeSel = $("ceo-prog-page-size");
+  if (sizeSel && String(sizeSel.value) !== String(filters.limit)) sizeSel.value = String(filters.limit);
+}
+
+function ceoProgRenderStatus(data, filters) {
+  const el = $("ceo-prog-status");
+  if (!el) return;
+  const state = _ceoProgState;
+  const rows = Array.isArray(data.data) ? data.data : [];
+  const total = Number(data.total) || 0;
+  let offset = Number(data.offset);
+  if (!Number.isFinite(offset)) offset = ((window.ceoProgPage || 1) - 1) * filters.limit;
+  const from = total === 0 ? 0 : offset + 1;
+  const to = total === 0 ? 0 : offset + rows.length;
+  const parts = [];
+  if (total > 0) {
+    parts.push(`Showing <strong>${from.toLocaleString("en-IN")}–${to.toLocaleString("en-IN")}</strong> of <strong>${total.toLocaleString("en-IN")}</strong> events`);
+  } else {
+    parts.push("No events match these filters");
+  }
+  const active = [];
+  if (filters.type !== "all") active.push(PROGRESS_TYPE_LABELS[filters.type] || filters.type);
+  if (filters.q) active.push(`"${filters.q}"`);
+  if (filters.date) active.push(ceoProgDateLabel(filters.date));
+  if (active.length) parts.push("Filtered by " + active.map(ceoProgEsc).join(" · "));
+  if (data.generatedAt) {
+    const g = new Date(data.generatedAt);
+    if (!isNaN(g.getTime())) {
+      let t = "";
+      try { t = g.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }); } catch (_) { t = ""; }
+      if (t) parts.push(`Updated ${ceoProgEsc(t)}`);
+    }
+  }
+  if (state.fallback) parts.push("Offline mirror");
+  el.className = "ceo-progress-status" + (state.fallback ? " is-warn" : "");
+  el.innerHTML = `<span class="ceo-status-dot"></span><span>${parts.join(' <span class="ceo-status-sep">·</span> ')}</span>`;
+}
+
+function ceoProgRenderAll() {
+  const listEl = $("ceo-progress-list");
+  if (!listEl) return;
+  const state = _ceoProgState;
+  const data = state.data;
+  if (!data) {
+    if (state.loading) ceoProgRenderLoading();
+    return;
+  }
+  const filters = ceoProgGetFilters();
+  const fmt = (n) => (Number(n) || 0).toLocaleString("en-IN");
+  const totalEl = $("ceo-prog-total");
+  const monthEl = $("ceo-prog-month");
+  const todayEl = $("ceo-prog-today");
+  const stats = data.stats || {};
+  if (totalEl) totalEl.textContent = fmt(data.overallTotal || stats.allTimeTotal || data.total);
+  if (monthEl) monthEl.textContent = fmt(data.monthTotal || 0);
+  if (todayEl) todayEl.textContent = fmt(data.todayTotal || 0);
+
+  const typeEl = $("ceo-prog-type-filter");
+  if (typeEl && typeEl.value !== filters.type) {
+    const hasOption = Array.prototype.some.call(typeEl.options || [], (o) => o.value === filters.type);
+    if (hasOption) typeEl.value = filters.type;
+  }
+
+  ceoProgRenderSummary(data, filters);
+  ceoProgRenderAnalytics(data);
+  ceoProgRenderNotice(state);
+  ceoProgRenderList(data, filters);
+  ceoProgRenderPagination(data, filters);
+  ceoProgRenderStatus(data, filters);
+}
+
+async function ceoProgFetch(page, opts) {
+  opts = opts || {};
+  const state = _ceoProgState;
+  const filters = ceoProgGetFilters();
+  const url = ceoProgBuildUrl(filters, page);
+  const key = url;
+  const now = Date.now();
+  const seq = ++state.seq;
+
+  if (!opts.force) {
+    const cached = state.cache.get(key);
+    if (cached && now - cached.at < PROGRESS_CACHE_TTL) {
+      window.ceoProgPage = page;
+      state.data = cached.payload;
+      state.dataKey = key;
+      state.loading = false;
+      state.error = null;
+      state.fallback = !!cached.payload._fallback;
+      state.notice = state.fallback
+        ? { kind: "warn", text: "Live activity is temporarily unavailable — showing recent activity saved on this device." }
+        : null;
+      ceoProgRenderAll();
+      return cached.payload;
+    }
+  }
+
+  state.loading = true;
+  if (!opts.background) ceoProgRenderLoading();
+
+  let payload = null;
+  try {
+    const res = await apiCall(url, { silent: true });
+    if (res && res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json && (Array.isArray(json.data) || Array.isArray(json.rows))) {
+        payload = json;
+        if (!Array.isArray(payload.data)) payload.data = payload.rows || [];
+      }
+    }
+  } catch (_) {
+    payload = null;
+  }
+
+  if (seq !== state.seq) return null;
+  state.loading = false;
+  window.ceoProgPage = page;
+
+  if (payload) {
+    const rawTotal = Number(payload.total);
+    payload.total = Number.isFinite(rawTotal) ? rawTotal : payload.data.length;
+    payload.limit = Number(payload.limit) || filters.limit;
+    const rawOffset = Number(payload.offset);
+    payload.offset = Number.isFinite(rawOffset) ? rawOffset : ((page - 1) * filters.limit);
+    payload.overallTotal = Number(payload.overallTotal) || 0;
+    payload.todayTotal = Number(payload.todayTotal) || 0;
+    payload.weekTotal = Number(payload.weekTotal) || 0;
+    payload.monthTotal = Number(payload.monthTotal) || 0;
+    payload.stats = payload.stats && typeof payload.stats === "object" ? payload.stats : {};
+
+    const totalPages = Math.max(1, Math.ceil(payload.total / payload.limit));
+    if (page > totalPages && totalPages >= 1 && !opts._pageClamped) {
+      return ceoProgFetch(totalPages, { ...opts, force: true, _pageClamped: true });
+    }
+
+    state.data = payload;
+    state.dataKey = key;
+    state.error = null;
+    state.fallback = false;
+    state.notice = null;
+    state.lastFetchAt = Date.now();
+    state.cache.set(key, { at: Date.now(), payload });
+    if (state.cache.size > 24) {
+      const oldestKey = state.cache.keys().next().value;
+      state.cache.delete(oldestKey);
+    }
+    ceoProgRenderAll();
+    return payload;
+  }
+
+  // Live request failed: keep the last good data on silent background refresh.
+  if (opts.background && state.data && state.dataKey === key && !state.fallback) {
+    state.error = "refresh-failed";
+    state.notice = { kind: "warn", text: "Couldn't refresh live activity — showing the last loaded results." };
+    ceoProgRenderAll();
+    return state.data;
+  }
+
+  // Otherwise fall back to the local audit mirror for the current filters.
+  try {
+    const fb = ceoProgBuildFallback(filters, page);
+    state.data = fb;
+    state.dataKey = key;
+    state.error = "live-unavailable";
+    state.fallback = true;
+    state.notice = { kind: "warn", text: "Live activity is temporarily unavailable — showing recent activity saved on this device." };
+    ceoProgRenderAll();
+    return fb;
+  } catch (_) {
+    state.error = "failed";
+    state.fallback = false;
+    state.notice = { kind: "error", text: "Couldn't load activity. Check your connection and try again." };
+    if (!state.data || !state.dataKey) {
+      const listEl = $("ceo-progress-list");
+      if (listEl) {
+        listEl.innerHTML = `<div class="ceo-progress-empty">
+          <div>⚠️</div>
+          <div>Couldn't load activity</div>
+          <div>Check your connection and try again.</div>
+        </div>`;
+      }
+    }
+    ceoProgRenderNotice(state);
+    return null;
+  }
+}
+
+function ceoProgLoad(page, opts) {
+  page = Math.max(1, Number(page) || 1);
+  window.ceoProgPage = page;
+  return ceoProgFetch(page, opts);
+}
+
+window.renderCeoProgressTracker = function () {
+  const state = _ceoProgState;
+  if (state.data) {
+    ceoProgRenderAll();
+    return state.data;
+  }
+  return ceoProgLoad(window.ceoProgPage || 1);
+};
+
+window.ceoProgResetAndRender = function () {
+  if (_ceoProgState.searchTimer) {
+    clearTimeout(_ceoProgState.searchTimer);
+    _ceoProgState.searchTimer = null;
+  }
+  window.ceoProgPage = 1;
+  return ceoProgLoad(1);
+};
+
+window.refreshCeoProgressTracker = async function () {
+  if (_ceoProgState.searchTimer) {
+    clearTimeout(_ceoProgState.searchTimer);
+    _ceoProgState.searchTimer = null;
+  }
+  _ceoProgState.cache.clear();
+  const result = await ceoProgLoad(window.ceoProgPage || 1, { force: true });
+  if (result) {
+    if (result._fallback) {
+      if (window.toast) window.toast("Showing locally saved activity — live server unavailable", "info");
+    } else if (window.toast) {
+      window.toast("Progress tracker refreshed", "success");
+    }
+  } else if (window.toast) {
+    window.toast("Couldn't refresh progress tracker", "error");
+  }
+  return result;
+};
+
+window.ceoProgGoPage = function (delta) {
+  const state = _ceoProgState;
+  const total = state.data ? Number(state.data.total) || 0 : 0;
+  const pageSize = window.ceoProgPageSize || 20;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  let next = (window.ceoProgPage || 1) + (Number(delta) || 0);
+  if (next < 1) next = 1;
+  if (next > totalPages) next = totalPages;
+  if (next === (window.ceoProgPage || 1)) return;
+  return ceoProgLoad(next);
+};
+
+window.ceoProgSetPageSize = function (val) {
+  const n = Number(val) || 20;
+  window.ceoProgPageSize = [20, 50, 100].indexOf(n) !== -1 ? n : 20;
+  window.ceoProgPage = 1;
+  return ceoProgLoad(1);
+};
+
+window.ceoProgOnSearchInput = function () {
+  const state = _ceoProgState;
+  if (state.searchTimer) clearTimeout(state.searchTimer);
+  state.searchTimer = setTimeout(() => {
+    state.searchTimer = null;
+    window.ceoProgPage = 1;
+    ceoProgLoad(1);
+  }, 320);
+};
+
+window.ceoProgOnSearchKey = function (ev) {
+  if (!ev) return;
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    if (_ceoProgState.searchTimer) {
+      clearTimeout(_ceoProgState.searchTimer);
+      _ceoProgState.searchTimer = null;
+    }
+    window.ceoProgPage = 1;
+    ceoProgLoad(1);
+  } else if (ev.key === "Escape") {
+    const el = $("ceo-prog-search");
+    if (el && el.value) {
+      el.value = "";
+      if (_ceoProgState.searchTimer) {
+        clearTimeout(_ceoProgState.searchTimer);
+        _ceoProgState.searchTimer = null;
+      }
+      window.ceoProgPage = 1;
+      ceoProgLoad(1);
+    }
+  }
+};
+
+window.ceoProgToggleType = function (type) {
+  const typeEl = $("ceo-prog-type-filter");
+  const current = typeEl ? typeEl.value : "all";
+  let next = type || "all";
+  if (next !== "all" && current === next) next = "all";
+  if (!PROGRESS_TYPE_LABELS[next]) next = "all";
+  if (typeEl) typeEl.value = next;
+  window.ceoProgPage = 1;
+  return ceoProgLoad(1);
+};
+
+window.ceoProgInvalidateCache = function () {
+  _ceoProgState.cache.clear();
+};
+
+// Silent background refresh while the tracker page is open and visible.
+function ceoProgAutoTick() {
+  const state = _ceoProgState;
+  const page = document.getElementById("page-ceo-progress");
+  if (!page || !page.classList.contains("active")) return;
+  if (document.hidden || state.loading) return;
+  const active = document.activeElement;
+  if (active && active.id === "ceo-prog-search") return;
+  if (!state.data) return;
+  ceoProgFetch(window.ceoProgPage || 1, { force: true, background: true });
+}
+
+if (!_ceoProgState.autoTimer && typeof window !== "undefined") {
+  _ceoProgState.autoTimer = setInterval(ceoProgAutoTick, PROGRESS_AUTO_REFRESH_MS);
+}
+
+function drawCircularProgress(canvasId, percent, color) {
+  const canvas = $(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const size = Math.min(canvas.width, canvas.height) || 140;
+  const lineWidth = 10;
+  const radius = size / 2 - lineWidth / 2 - 10;
+  const center = size / 2;
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  const startAngle = -Math.PI / 2;
+  const endAngle = startAngle + (pct / 100) * 2 * Math.PI;
+
+  const progressLight = document.body.dataset.theme === "light";
+  ctx.clearRect(0, 0, size, size);
+  // Track
+  ctx.beginPath();
+  ctx.arc(center, center, radius, 0, 2 * Math.PI);
+  ctx.lineWidth = lineWidth;
+  ctx.strokeStyle = progressLight ? "rgba(15,23,42,0.10)" : "rgba(255,255,255,0.08)";
+  ctx.lineCap = "round";
+  ctx.stroke();
+  // Progress (skip the round-cap dot when there is no progress)
+  if (pct > 0) {
+    ctx.beginPath();
+    ctx.arc(center, center, radius, startAngle, endAngle);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = color;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+  // The percentage is rendered once by the HTML overlay (.ceo-circular-text),
+  // so no text is drawn on the canvas (prevents overlapping duplicate values).
+}
+
+function renderStarRating(containerId, rating) {
+  const el = $(containerId);
+  if (!el) return;
+  const full = Math.floor(rating);
+  const hasHalf = rating % 1 >= 0.5;
+  let html = "";
+  for (let i = 1; i <= 5; i++) {
+    if (i <= full) html += "★";
+    else if (i === full + 1 && hasHalf) html += "☆";
+    else html += "☆";
+  }
+  el.innerHTML = html;
+  el.style.color = document.body.dataset.theme === "light" ? "#d97706" : "#fbbf24";
+  el.style.fontSize = "14px";
+  el.style.letterSpacing = "2px";
+}
+
+window.renderCeoDashboard = renderCeoDashboard;
+
+window.refreshCeoDashboard = async function () {
+  await fetchCeoDashboardData();
+  window._ceoDashboardLoaded = true;
+  renderCeoDashboard();
+};
+
+window.exportCeoAcademyData = function () {
+  const d = window.ceoDashboardData;
+  const ws = XLSX.utils.book_new();
+  const addSheet = (name, data) => {
+    if (!Array.isArray(data) || data.length === 0) return;
+    const sheet = XLSX.utils.json_to_sheet(data);
+    XLSX.utils.book_append_sheet(ws, sheet, name);
+  };
+  addSheet("Students", d.students);
+  addSheet("Coaches", d.coaches);
+  addSheet("Payments", d.payments);
+  addSheet("Attendance", d.attendance);
+  addSheet("Events", d.events);
+  addSheet("Batches", d.batches);
+  addSheet("Homework", d.homework);
+  XLSX.writeFile(ws, `chesskidoo_ceo_export_${new Date().toISOString().slice(0,10)}.xlsx`);
+};
+
+// ── CEO Centers Management ──
+window.renderCeoCentersPage = async function () {
+  const grid = $("ceo-centers-grid");
+  const empty = $("ceo-centers-empty");
+  if (!grid) return;
+
+  try {
+    const res = await apiCall("/api/centers");
+    if (!res.ok) throw new Error("Failed to load centers");
+    const data = await res.json();
+    const centers = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
+
+    allCenters = centers;
+    window.allCenters = allCenters;
+    if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+
+    if (centers.length === 0) {
+      grid.innerHTML = "";
+      if (empty) empty.style.display = "block";
+      return;
+    }
+
+    if (empty) empty.style.display = "none";
+
+    grid.innerHTML = centers.map(c => {
+      const studentCount = (allStudents || []).filter(s => s.center_id === c.id).length;
+      const coachCount = (allCoaches || []).filter(coach => coach.center_id === c.id).length;
+      const isActive = c.status === 'active';
+      const statusBadge = `<span class="ceo-status-badge ${isActive ? 'active' : 'inactive'}">${isActive ? 'Active' : 'Inactive'}</span>`;
+      const locationParts = [];
+      if (c.city) locationParts.push(escapeHtml(c.city));
+      if (c.address) locationParts.push(escapeHtml(c.address));
+
+      return `
+        <div class="ceo-entity-card ceo-center-card">
+          <div class="ceo-entity-card-top">
+            <div>
+              <div class="ceo-entity-title">${escapeHtml(c.name)}</div>
+              <div class="ceo-entity-code">${escapeHtml(c.code || "—")}</div>
+            </div>
+            ${statusBadge}
+          </div>
+          ${locationParts.length || c.phone || c.email ? `
+            <div class="ceo-entity-meta">
+              ${locationParts.length ? `<div class="ceo-entity-meta-row"><span>📍</span><span>${locationParts.join(" • ")}</span></div>` : ''}
+              ${c.phone ? `<div class="ceo-entity-meta-row"><span>📞</span><span>${escapeHtml(c.phone)}</span></div>` : ''}
+              ${c.email ? `<div class="ceo-entity-meta-row"><span>✉️</span><span>${escapeHtml(c.email)}</span></div>` : ''}
+            </div>
+          ` : ''}
+          ${c.description ? `<div class="ceo-entity-desc">${escapeHtml(c.description)}</div>` : ''}
+          <div class="ceo-entity-stats">
+            <span><strong>${studentCount}</strong> students</span>
+            <span><strong>${coachCount}</strong> coaches</span>
+          </div>
+          <div class="ceo-entity-actions">
+            <button type="button" class="ceo-mini-btn" onclick="editCenter('${c.id}')">✏️ Edit</button>
+            <button type="button" class="ceo-mini-btn danger" onclick="openDeleteCenterModal('${c.id}')">🗑️ Deactivate</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (e) {
+    console.error("Failed to render centers:", e);
+    grid.innerHTML = '<div class="ceo-empty-state" style="grid-column:1 / -1;"><div class="ceo-empty-icon">⚠️</div><div class="ceo-empty-title">Failed to load centers</div><div class="ceo-empty-sub">Please refresh and try again.</div></div>';
+  }
+};
+
+window.openCenterModal = function (center = null) {
+  const modal = $("center-modal");
+  if (!modal) return;
+
+  const title = $("center-modal-title");
+  const idInput = $("center-modal-id");
+  const nameInput = $("center-name");
+  const codeInput = $("center-code");
+  const cityInput = $("center-city");
+  const addressInput = $("center-address");
+  const phoneInput = $("center-phone");
+  const emailInput = $("center-email");
+  const statusInput = $("center-status");
+  const descInput = $("center-description");
+
+  if (title) title.textContent = center ? "Edit Center" : "Add Center";
+  if (idInput) idInput.value = center?.id || "";
+  if (nameInput) nameInput.value = center?.name || "";
+  if (codeInput) codeInput.value = center?.code || "";
+  if (cityInput) cityInput.value = center?.city || "";
+  if (addressInput) addressInput.value = center?.address || "";
+  if (phoneInput) phoneInput.value = center?.phone || "";
+  if (emailInput) emailInput.value = center?.email || "";
+  if (statusInput) statusInput.value = center?.status || "active";
+  if (descInput) descInput.value = center?.description || "";
+
+  openModal("center-modal");
+};
+
+window.editCenter = function (id) {
+  const center = (allCenters || []).find(c => c.id === id);
+  if (center) window.openCenterModal(center);
+};
+
+window.saveCenter = async function () {
+  const id = $("center-modal-id")?.value;
+  const name = $("center-name")?.value?.trim();
+  const code = $("center-code")?.value?.trim().toUpperCase();
+  const city = $("center-city")?.value?.trim();
+  const address = $("center-address")?.value?.trim();
+  const phone = $("center-phone")?.value?.trim();
+  const email = $("center-email")?.value?.trim();
+  const status = $("center-status")?.value || "active";
+  const description = $("center-description")?.value?.trim();
+
+  if (!name || !code) {
+    toast("Center name and code are required", "error");
+    return;
+  }
+
+  const data = { name, code, city, address, phone, email, status, description };
+
+  try {
+    let res;
+    if (id) {
+      res = await apiCall(`/api/centers?id=${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data)
+      });
+    } else {
+      res = await apiCall("/api/centers", {
+        method: "POST",
+        body: JSON.stringify(data)
+      });
+    }
+
+    if (res.ok) {
+      toast(id ? "Center updated successfully!" : "Center created successfully!", "success");
+      closeModal("center-modal");
+      window.renderCeoCentersPage();
+      // Refresh center dropdowns in student forms
+      if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save center: " + (err.error || `Server error ${res.status}`), "error");
+    }
+  } catch (e) {
+    toast("Failed to save center: " + e.message, "error");
+  }
+};
+
+let deleteCenterId = null;
+window.openDeleteCenterModal = function (id, name) {
+  deleteCenterId = id;
+  const center = (allCenters || []).find(c => String(c.id) === String(id));
+  const nameEl = $("delete-center-name");
+  if (nameEl) nameEl.textContent = name || center?.name || "";
+  openModal("confirm-delete-center-modal");
+};
+
+window.confirmDeleteCenter = async function () {
+  if (!deleteCenterId) return;
+
+  try {
+    const res = await apiCall(`/api/centers?id=${deleteCenterId}`, { method: "DELETE" });
+    if (res.ok) {
+      toast("Center deactivated successfully!", "success");
+      closeModal("confirm-delete-center-modal");
+      window.renderCeoCentersPage();
+      if (typeof syncCenterDropdowns === "function") syncCenterDropdowns();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to deactivate center: " + (err.error || `Server error ${res.status}`), "error");
+    }
+  } catch (e) {
+    toast("Failed to deactivate center: " + e.message, "error");
+  }
+  deleteCenterId = null;
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CEO PERFORMANCE CENTER — center-wise, coach & student performance
+// ═══════════════════════════════════════════════════════════════════════════════
+window._ceoPerfState = {
+  loaded: false,
+  tab: "centers",
+  students: [],
+  coaches: [],
+  attendance: [],
+  homework: [],
+  submissions: [],
+  payments: [],
+  centers: [],
+  feedback: [],
+};
+
+function _escAttr(v) {
+  return escapeHtml(String(v == null ? "" : v)).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function _perfNorm(v) {
+  return String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+}
+function _perfArr(v) {
+  if (!v) return [];
+  if (Array.isArray(v)) return v;
+  if (Array.isArray(v.data)) return v.data;
+  return [];
+}
+async function _perfFetchJson(path) {
+  try {
+    const res = await apiCall(path, { silent: true });
+    if (!res || !res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch (_) {
+    return null;
+  }
+}
+async function _fetchCeoPerfData(force) {
+  const st = window._ceoPerfState;
+  if (st.loaded && !force) return;
+  if (window._ceoPerfFetching) {
+    try { await window._ceoPerfFetching; } catch (_) {}
+    if (!force) return;
+  }
+  const task = (async () => {
+    const [s, c, a, h, sub, p, ce, fb] = await Promise.all([
+      _perfFetchJson("/api/students?limit=1000"),
+      _perfFetchJson("/api/coaches"),
+      _perfFetchJson("/api/attendance"),
+      _perfFetchJson("/api/homework"),
+      _perfFetchJson("/api/homework?view=submissions"),
+      _perfFetchJson("/api/payments?order=payment_date.desc&limit=1000"),
+      _perfFetchJson("/api/centers"),
+      _perfFetchJson("/api/coach-feedback?limit=1000"),
+    ]);
+    const prefer = (api, fallback) => (api !== null && api !== undefined ? _perfArr(api) : (Array.isArray(fallback) ? fallback : []));
+    st.students = prefer(s, window.allStudents);
+    st.coaches = prefer(c, window.allCoaches);
+    st.attendance = prefer(a, window.allAttendance);
+    st.homework = prefer(h, window.allHomework);
+    st.submissions = prefer(sub, st.submissions);
+    st.payments = prefer(p, window.allPayments);
+    st.centers = prefer(ce, window.allCenters);
+    st.feedback = prefer(fb, st.feedback);
+    st.loaded = true;
+  })();
+  window._ceoPerfFetching = task;
+  try { await task; } finally { if (window._ceoPerfFetching === task) window._ceoPerfFetching = null; }
+}
+
+function _perfPeriodCutoff(period) {
+  if (!period || period === "all") return "";
+  const days = parseInt(period, 10) || 30;
+  const d = new Date(Date.now() - (days - 1) * 86400000);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function _perfPct(num, den) {
+  if (!den || den <= 0) return null;
+  return Math.round((num / den) * 1000) / 10;
+}
+function _perfScoreClass(score) {
+  if (score === null || score === undefined) return "none";
+  if (score >= 75) return "high";
+  if (score >= 50) return "mid";
+  return "low";
+}
+function _perfStars(rating) {
+  const r = Math.max(1, Math.min(5, Math.round(Number(rating) || 0)));
+  return "★".repeat(r) + "☆".repeat(5 - r);
+}
+function _perfScoreBadge(score) {
+  if (score === null || score === undefined) return '<span class="ceo-perf-score none">—</span>';
+  return `<span class="ceo-perf-score ${_perfScoreClass(score)}">${score}%</span>`;
+}
+function _perfBar(pct) {
+  if (pct === null || pct === undefined) return "";
+  const cls = pct >= 75 ? "" : (pct >= 50 ? " warn" : " bad");
+  return `<div class="ceo-perf-bar${cls}"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`;
+}
+function _perfAttCell(pct, detail) {
+  if (pct === null || pct === undefined) return '<span class="ceo-perf-muted">—</span>';
+  return `<div style="font-weight:700;color:var(--ceo-text-strong);">${pct}%</div>${_perfBar(pct)}<div class="ceo-perf-sub">${escapeHtml(detail || "")}</div>`;
+}
+function _perfFeedbackCell(avg, count) {
+  if (!count) return '<span class="ceo-perf-muted">Not rated</span>';
+  return `<div><span class="ceo-perf-stars">${_perfStars(avg)}</span> <span style="font-weight:700;">${Number(avg).toFixed(1)}</span></div><div class="ceo-perf-sub">${count} review${count === 1 ? "" : "s"}</div>`;
+}
+
+function _buildCeoPerfModel() {
+  const st = window._ceoPerfState;
+  const period = $("perf-period") ? $("perf-period").value : "90";
+  const centerFilter = $("perf-center") ? $("perf-center").value : "";
+  const cutoff = _perfPeriodCutoff(period);
+  const inPeriod = (dateVal) => {
+    const ds = String(dateVal || "").slice(0, 10);
+    if (!ds) return !cutoff;
+    return !cutoff || ds >= cutoff;
+  };
+
+  const students = st.students || [];
+  const coaches = st.coaches || [];
+  const attendance = st.attendance || [];
+  const homework = st.homework || [];
+  const submissions = st.submissions || [];
+  const payments = st.payments || [];
+  const centers = st.centers || [];
+  const feedback = st.feedback || [];
+
+  const studentById = new Map();
+  students.forEach((s) => studentById.set(String(s.id), s));
+  const centerById = new Map();
+  centers.forEach((c) => centerById.set(String(c.id), c));
+  const coachById = new Map();
+  const coachByName = new Map();
+  const coachByNameNoSpace = new Map();
+  coaches.forEach((c) => {
+    coachById.set(String(c.id), c);
+    const nm = _perfNorm(c.name || c.full_name || c.fullName);
+    if (nm) {
+      coachByName.set(nm, c);
+      coachByNameNoSpace.set(nm.replace(/\s+/g, ""), c);
+    }
+  });
+
+  const studentCenterId = (s) => {
+    if (!s) return "";
+    if (s.center_id) return String(s.center_id);
+    if (s.center && s.center.id) return String(s.center.id);
+    return "";
+  };
+  const centerNameOf = (cid) => {
+    if (!cid || cid === "__none__") return "Unassigned";
+    const c = centerById.get(String(cid));
+    return c ? (c.name || "Unnamed Center") : String(cid);
+  };
+  const centerMatches = (cid) => {
+    if (!centerFilter) return true;
+    if (centerFilter === "__none__") return !cid;
+    return String(cid || "") === centerFilter;
+  };
+
+  // Legacy attendance/homework ids (e.g. c_yogesh) -> canonical coach UUID via students' coach_id
+  const legacyAlias = new Map();
+  attendance.forEach((a) => {
+    const raw = String(a.coachId || a.coach_id || "").trim();
+    if (!raw) return;
+    const s = studentById.get(String(a.studentId || a.student_id || ""));
+    if (!s) return;
+    const c = coachById.get(String(s.coach_id || ""));
+    if (c) legacyAlias.set(raw, String(c.id));
+  });
+  homework.forEach((h) => {
+    const raw = String(h.created_by || h.coach_id || h.coachId || "").trim();
+    if (!raw || legacyAlias.has(raw) || coachById.has(raw)) return;
+    const nmCoach = coachByName.get(_perfNorm(raw));
+    if (nmCoach) legacyAlias.set(raw, String(nmCoach.id));
+  });
+
+  const resolveCoach = (rawId, rawName, studentId) => {
+    const s = studentId ? studentById.get(String(studentId)) : null;
+    const candidates = [];
+    if (s && s.coach_id) candidates.push(String(s.coach_id));
+    if (rawId) candidates.push(String(rawId));
+    for (const cand of candidates) {
+      if (coachById.has(cand)) {
+        const rec = coachById.get(cand);
+        return { key: cand, id: cand, name: rec.name || rec.full_name || "Coach", record: rec };
+      }
+      if (legacyAlias.has(cand)) {
+        const cid = legacyAlias.get(cand);
+        const rec = coachById.get(cid);
+        if (rec) return { key: cid, id: cid, name: rec.name || rec.full_name || "Coach", record: rec };
+      }
+    }
+    const rawIdStr = String(rawId || "").trim();
+    const rawNoPrefix = rawIdStr.startsWith("c_") ? rawIdStr.slice(2) : rawIdStr;
+    const nmCandidates = [_perfNorm(rawName), _perfNorm(rawIdStr), _perfNorm(rawNoPrefix)];
+    for (const nm of nmCandidates) {
+      if (!nm) continue;
+      const rec = coachByName.get(nm) || coachByNameNoSpace.get(nm.replace(/\s+/g, ""));
+      if (rec) {
+        const cid = String(rec.id);
+        return { key: cid, id: cid, name: rec.name || rec.full_name || "Coach", record: rec };
+      }
+    }
+    const fallbackKey = "raw:" + (rawIdStr || String(rawName || "").trim() || "unassigned");
+    let dispName = String(rawName || "").trim();
+    if (!dispName) {
+      if (rawIdStr.startsWith("c_")) {
+        dispName = rawNoPrefix.charAt(0).toUpperCase() + rawNoPrefix.slice(1) + " (legacy)";
+      } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(rawIdStr)) {
+        dispName = "Unknown coach · " + rawIdStr.slice(0, 8);
+      } else {
+        dispName = rawIdStr || "Unassigned Coach";
+      }
+    }
+    return { key: fallbackKey, id: rawIdStr || fallbackKey, name: dispName, record: null };
+  };
+
+  const newAttBucket = () => ({ total: 0, attended: 0, present: 0, late: 0, absent: 0, excused: 0 });
+  const applyAttStatus = (o, status) => {
+    o.total += 1;
+    const v = String(status || "").toLowerCase();
+    if (v === "present") { o.present += 1; o.attended += 1; }
+    else if (v === "late") { o.late += 1; o.attended += 1; }
+    else if (v === "absent") o.absent += 1;
+    else if (v === "excused") o.excused += 1;
+  };
+
+  const coachStats = new Map();
+  const ensureCoach = (rc) => {
+    if (!coachStats.has(rc.key)) {
+      coachStats.set(rc.key, {
+        key: rc.key,
+        id: rc.id || rc.key,
+        name: rc.name || "Coach",
+        record: rc.record || null,
+        studentIds: new Set(),
+        centers: new Set(),
+        total: 0, attended: 0, present: 0, late: 0, absent: 0, excused: 0,
+        hwAssigned: 0,
+        subTotal: 0, subCompleted: 0,
+        fbSum: 0, fbCount: 0,
+        inScope: true,
+        attendancePct: null, homeworkPct: null, feedbackAvg: null, score: null,
+        activeStudentCount: 0,
+      });
+    }
+    return coachStats.get(rc.key);
+  };
+
+  // Seed active coach records so every coach appears even with zero attendance yet.
+  coaches.forEach((c) => {
+    const stt = String(c.status || "active").toLowerCase();
+    if (stt === "inactive" || stt === "archived") return;
+    ensureCoach({ key: String(c.id), id: String(c.id), name: c.name || c.full_name || "Coach", record: c });
+  });
+
+  const scopedStudents = students.filter((s) => centerMatches(studentCenterId(s)));
+  scopedStudents.forEach((s) => {
+    if (!s.coach_id) return;
+    const rc = resolveCoach(s.coach_id, "", s.id);
+    const cs = ensureCoach(rc);
+    cs.studentIds.add(String(s.id));
+    const cid = studentCenterId(s);
+    cs.centers.add(cid || "__none__");
+  });
+
+  const coachInScope = (cs) => {
+    if (!centerFilter) return true;
+    if (cs.studentIds.size > 0) return true;
+    if (cs.record && centerMatches(studentCenterId(cs.record))) return true;
+    return false;
+  };
+
+  const overallAtt = newAttBucket();
+  const attByStudent = new Map();
+  attendance.forEach((a) => {
+    if (!inPeriod(a.date || a.markedAt || a.marked_at || a.created_at)) return;
+    const sid = String(a.studentId || a.student_id || "");
+    const s = sid ? studentById.get(sid) : null;
+    const cid = s ? studentCenterId(s) : "";
+    if (!centerMatches(cid)) return;
+    const rc = resolveCoach(a.coachId || a.coach_id, a.coachName || a.coach_name, sid);
+    const cs = ensureCoach(rc);
+    if (!coachInScope(cs)) return;
+    applyAttStatus(overallAtt, a.status);
+    applyAttStatus(cs, a.status);
+    if (sid) {
+      if (!attByStudent.has(sid)) attByStudent.set(sid, newAttBucket());
+      applyAttStatus(attByStudent.get(sid), a.status);
+    }
+  });
+
+  const completedStatuses = new Set(["submitted", "completed", "reviewed", "graded", "approved", "done"]);
+  const hwMeta = { assigned: 0, subTotal: 0, subCompleted: 0 };
+  homework.forEach((h) => {
+    if (!inPeriod(h.created_at || h.createdAt || h.due_date)) return;
+    const rc = resolveCoach(h.created_by || h.coach_id || h.coachId || "", "", null);
+    const cs = coachStats.get(rc.key) || ensureCoach(rc);
+    if (!coachInScope(cs)) return;
+    cs.hwAssigned += 1;
+    hwMeta.assigned += 1;
+  });
+
+  const hwByStudent = new Map();
+  submissions.forEach((sub) => {
+    if (!inPeriod(sub.updated_at || sub.submitted_at || sub.created_at)) return;
+    const sid = String(sub.student_id || sub.studentId || "");
+    if (!sid) return;
+    const s = studentById.get(sid);
+    if (!s) return;
+    if (!centerMatches(studentCenterId(s))) return;
+    const status = String(sub.status || "").toLowerCase();
+    const done = completedStatuses.has(status) || !status;
+    hwMeta.subTotal += 1;
+    if (done) hwMeta.subCompleted += 1;
+    if (!hwByStudent.has(sid)) hwByStudent.set(sid, { total: 0, completed: 0 });
+    const b = hwByStudent.get(sid);
+    b.total += 1;
+    if (done) b.completed += 1;
+    if (s.coach_id) {
+      const cs = coachStats.get(resolveCoach(s.coach_id, "", sid).key);
+      if (cs && coachInScope(cs)) {
+        cs.subTotal += 1;
+        if (done) cs.subCompleted += 1;
+      }
+    }
+  });
+
+  feedback.forEach((f) => {
+    if (!inPeriod(f.created_at || f.createdAt)) return;
+    const rc = resolveCoach(f.coach_id || f.coachId || "", "", null);
+    const cs = coachStats.get(rc.key);
+    if (!cs || !coachInScope(cs)) return;
+    const rating = Number(f.rating) || 0;
+    if (rating >= 1 && rating <= 5) {
+      cs.fbSum += rating;
+      cs.fbCount += 1;
+    }
+  });
+
+  coachStats.forEach((cs) => {
+    cs.inScope = coachInScope(cs);
+    cs.attendancePct = _perfPct(cs.attended, cs.total);
+    cs.feedbackAvg = cs.fbCount > 0 ? Math.round((cs.fbSum / cs.fbCount) * 100) / 100 : null;
+    cs.homeworkPct = cs.subTotal > 0 ? _perfPct(cs.subCompleted, cs.subTotal) : null;
+    const parts = [];
+    if (cs.attendancePct !== null) parts.push({ w: 0.5, v: cs.attendancePct });
+    if (cs.feedbackAvg !== null) parts.push({ w: 0.3, v: (cs.feedbackAvg / 5) * 100 });
+    if (cs.homeworkPct !== null) parts.push({ w: 0.2, v: cs.homeworkPct });
+    const wsum = parts.reduce((a, p) => a + p.w, 0);
+    cs.score = wsum > 0 ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wsum) : null;
+    let active = 0;
+    cs.studentIds.forEach((sid) => {
+      const s = studentById.get(sid);
+      if (!s) return;
+      const stt = String(s.status || "active").toLowerCase();
+      if (stt !== "inactive" && stt !== "archived") active += 1;
+    });
+    cs.activeStudentCount = active;
+  });
+
+  const coachRows = [...coachStats.values()].filter((cs) => cs.inScope);
+
+  const studentRows = scopedStudents.map((s) => {
+    const sid = String(s.id);
+    const att = attByStudent.get(sid) || newAttBucket();
+    const hw = hwByStudent.get(sid) || { total: 0, completed: 0 };
+    const attendancePct = _perfPct(att.attended, att.total);
+    const homeworkPct = hw.total > 0 ? _perfPct(hw.completed, hw.total) : null;
+    const parts = [];
+    if (attendancePct !== null) parts.push({ w: 0.6, v: attendancePct });
+    if (homeworkPct !== null) parts.push({ w: 0.4, v: homeworkPct });
+    const wsum = parts.reduce((a, p) => a + p.w, 0);
+    const score = wsum > 0 ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wsum) : null;
+    const coachResolved = s.coach_id ? resolveCoach(s.coach_id, "", sid) : null;
+    let arrears = 0;
+    try {
+      if (typeof window.computeStudentArrears === "function") {
+        const ar = window.computeStudentArrears(s);
+        arrears = Number(ar && ar.totalDue) || 0;
+      }
+    } catch (_) {}
+    return {
+      id: sid,
+      name: s.name || s.full_name || "Student",
+      status: String(s.status || "active").toLowerCase(),
+      coachName: coachResolved ? coachResolved.name : "Unassigned",
+      centerId: studentCenterId(s),
+      centerName: centerNameOf(studentCenterId(s)),
+      attendancePct, attTotal: att.total, attPresent: att.present, attLate: att.late, attAbsent: att.absent,
+      homeworkPct, hwTotal: hw.total, hwCompleted: hw.completed,
+      arrears, score,
+    };
+  });
+
+  const allCenterList = centers.map((c) => ({ id: String(c.id), name: c.name || "Unnamed Center", code: c.code || "", status: c.status || "active" }));
+  if (students.some((s) => !studentCenterId(s))) allCenterList.push({ id: "", name: "Unassigned", code: "—", status: "active" });
+  const visibleCenters = allCenterList.filter((c) => (centerFilter ? (centerFilter === "__none__" ? c.id === "" : c.id === centerFilter) : true));
+
+  const avgOf = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
+  const centerRows = visibleCenters.map((c) => {
+    const cStudents = scopedStudents.filter((s) => studentCenterId(s) === c.id);
+    const cStudentIds = new Set(cStudents.map((s) => String(s.id)));
+    const cCoaches = new Set();
+    cStudents.forEach((s) => { if (s.coach_id) cCoaches.add(resolveCoach(s.coach_id, "", s.id).key); });
+    const cCoachRows = [...cCoaches].map((k) => coachStats.get(k)).filter((cs) => cs && cs.inScope);
+    const cAtt = newAttBucket();
+    attendance.forEach((a) => {
+      if (!inPeriod(a.date || a.markedAt || a.marked_at || a.created_at)) return;
+      if (!cStudentIds.has(String(a.studentId || a.student_id || ""))) return;
+      applyAttStatus(cAtt, a.status);
+    });
+    let assigned = 0;
+    homework.forEach((h) => {
+      if (!inPeriod(h.created_at || h.createdAt || h.due_date)) return;
+      const rc = resolveCoach(h.created_by || h.coach_id || h.coachId || "", "", null);
+      if (cCoaches.has(rc.key)) assigned += 1;
+    });
+    let subTotal = 0, subCompleted = 0;
+    submissions.forEach((sub) => {
+      if (!inPeriod(sub.updated_at || sub.submitted_at || sub.created_at)) return;
+      if (!cStudentIds.has(String(sub.student_id || sub.studentId || ""))) return;
+      const status = String(sub.status || "").toLowerCase();
+      subTotal += 1;
+      if (completedStatuses.has(status) || !status) subCompleted += 1;
+    });
+    let fbSum = 0, fbCount = 0;
+    cCoachRows.forEach((cs) => { if (cs.fbCount > 0) { fbSum += cs.fbSum; fbCount += cs.fbCount; } });
+    let revenue = 0;
+    payments.forEach((p) => {
+      if (!inPeriod(p.payment_date || p.created_at || p.date)) return;
+      const pst = String(p.status || "").toLowerCase();
+      if (pst === "failed" || pst === "cancelled" || pst === "refunded") return;
+      if (!cStudentIds.has(String(p.student_id || p.studentId || ""))) return;
+      revenue += Number(p.amount || p.fee || 0) || 0;
+    });
+    const cStudentScores = studentRows.filter((r) => r.centerId === c.id && r.score !== null).map((r) => r.score);
+    const cCoachScores = cCoachRows.filter((cs) => cs.score !== null).map((cs) => cs.score);
+    const activeStudents = cStudents.filter((s) => {
+      const stt = String(s.status || "active").toLowerCase();
+      return stt !== "inactive" && stt !== "archived";
+    }).length;
+    return {
+      id: c.id, name: c.name, code: c.code, status: c.status,
+      studentCount: activeStudents,
+      coachCount: cCoaches.size,
+      attendancePct: _perfPct(cAtt.attended, cAtt.total), attTotal: cAtt.total,
+      hwAssigned: assigned, hwSubTotal: subTotal, hwSubCompleted: subCompleted,
+      homeworkPct: subTotal > 0 ? _perfPct(subCompleted, subTotal) : null,
+      feedbackAvg: fbCount > 0 ? Math.round((fbSum / fbCount) * 100) / 100 : null, feedbackCount: fbCount,
+      revenue,
+      score: avgOf([...cStudentScores, ...cCoachScores]),
+    };
+  }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+
+  const kpis = {};
+  kpis.attendancePct = _perfPct(overallAtt.attended, overallAtt.total);
+  kpis.attTotal = overallAtt.total;
+  kpis.attAttended = overallAtt.attended;
+  kpis.hwAssigned = hwMeta.assigned;
+  kpis.hwCompletionPct = hwMeta.subTotal > 0 ? _perfPct(hwMeta.subCompleted, hwMeta.subTotal) : null;
+  kpis.hwSubTotal = hwMeta.subTotal;
+  kpis.hwSubCompleted = hwMeta.subCompleted;
+
+  const ratedCoaches = coachRows.filter((cs) => cs.fbCount > 0);
+  if (ratedCoaches.length) {
+    const total = ratedCoaches.reduce((a, cs) => a + cs.fbSum, 0);
+    const count = ratedCoaches.reduce((a, cs) => a + cs.fbCount, 0);
+    kpis.coachValue = (Math.round((total / count) * 10) / 10).toFixed(1) + " / 5";
+    kpis.coachSub = `${ratedCoaches.length} coach${ratedCoaches.length === 1 ? "" : "es"} rated`;
+  } else {
+    const scored = coachRows.filter((cs) => cs.score !== null).map((cs) => cs.score);
+    if (scored.length) {
+      kpis.coachValue = avgOf(scored) + "%";
+      kpis.coachSub = `${scored.length} coach${scored.length === 1 ? "" : "es"} scored`;
+    } else {
+      kpis.coachValue = "—";
+      kpis.coachSub = "No coach data yet";
+    }
+  }
+  const studentScores = studentRows.filter((r) => r.score !== null).map((r) => r.score);
+  if (studentScores.length) {
+    kpis.studentValue = avgOf(studentScores) + "%";
+    kpis.studentSub = `${studentScores.length} student${studentScores.length === 1 ? "" : "s"} rated`;
+  } else {
+    kpis.studentValue = "—";
+    kpis.studentSub = "No student data yet";
+  }
+
+  return { centerFilter, centerNameOf, coachRows, studentRows, centerRows, kpis };
+}
+
+function _renderCeoPerfCenterFilter() {
+  const sel = $("perf-center");
+  if (!sel) return;
+  const st = window._ceoPerfState;
+  const prev = sel.value;
+  const centers = st.centers || [];
+  const hasUnassigned = (st.students || []).some((s) => !s.center_id);
+  let html = '<option value="">All Centers</option>';
+  html += centers.map((c) => `<option value="${_escAttr(c.id)}">${escapeHtml(c.name || "Unnamed Center")}</option>`).join("");
+  if (hasUnassigned) html += '<option value="__none__">Unassigned</option>';
+  sel.innerHTML = html;
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function _renderCeoPerfKpis(model) {
+  const k = model.kpis;
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set("perf-kpi-attendance", k.attendancePct === null ? "—" : k.attendancePct + "%");
+  set("perf-kpi-attendance-sub", k.attTotal ? `${k.attTotal} records • ${k.attAttended} attended` : "No attendance in period");
+  if (k.hwCompletionPct !== null) {
+    set("perf-kpi-homework", k.hwCompletionPct + "%");
+    set("perf-kpi-homework-sub", `${k.hwSubCompleted} / ${k.hwSubTotal} submissions`);
+  } else {
+    set("perf-kpi-homework", "—");
+    set("perf-kpi-homework-sub", `${k.hwAssigned} assignment${k.hwAssigned === 1 ? "" : "s"} • no submissions yet`);
+  }
+  set("perf-kpi-coach", k.coachValue);
+  set("perf-kpi-coach-sub", k.coachSub);
+  set("perf-kpi-student", k.studentValue);
+  set("perf-kpi-student-sub", k.studentSub);
+}
+
+function _renderCeoPerfTab(model) {
+  const content = $("ceo-perf-content");
+  if (!content) return;
+  const tab = window._ceoPerfState.tab || "centers";
+  document.querySelectorAll("#ceo-perf-tabs .ceo-perf-tab").forEach((btn) => {
+    const isActive = btn.getAttribute("data-tab") === tab;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+  });
+
+  if (tab === "coaches") {
+    const rows = model.coachRows.slice().sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.total - a.total || String(a.name).localeCompare(String(b.name)));
+    if (!rows.length) {
+      content.innerHTML = '<div class="ceo-perf-empty">No coaches match the selected filters.</div>';
+      return;
+    }
+    content.innerHTML = `
+      <div class="ceo-perf-table-wrap">
+        <table class="ceo-perf-table">
+          <thead>
+            <tr>
+              <th>Coach</th>
+              <th>Center(s)</th>
+              <th>Students</th>
+              <th>Attendance</th>
+              <th>Homework</th>
+              <th>Admin Feedback</th>
+              <th>Perf Score</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((cs) => {
+              const centerNames = cs.centers && cs.centers.size
+                ? [...cs.centers].map((cid) => escapeHtml(model.centerNameOf(cid))).join(", ")
+                : '<span class="ceo-perf-muted">—</span>';
+              const isInactive = cs.record && String(cs.record.status || "").toLowerCase() === "inactive";
+              return `
+                <tr>
+                  <td>
+                    <div class="ceo-perf-name">${escapeHtml(cs.name)}</div>
+                    ${isInactive ? '<span class="ceo-status-badge inactive" style="margin-top:4px;">Inactive</span>' : (!cs.record ? '<div class="ceo-perf-sub">unmapped coach id</div>' : "")}
+                  </td>
+                  <td>${centerNames}</td>
+                  <td style="font-variant-numeric:tabular-nums;">${cs.activeStudentCount}</td>
+                  <td>${_perfAttCell(cs.attendancePct, cs.total ? `${cs.attended} / ${cs.total} marked` : "No attendance")}</td>
+                  <td>
+                    <div>${cs.hwAssigned} assigned</div>
+                    ${cs.subTotal > 0 ? `<div class="ceo-perf-sub">${cs.homeworkPct}% submissions done</div>` : '<div class="ceo-perf-sub">No submissions yet</div>'}
+                  </td>
+                  <td>${_perfFeedbackCell(cs.feedbackAvg || 0, cs.fbCount)}</td>
+                  <td>${_perfScoreBadge(cs.score)}</td>
+                  <td>
+                    <button type="button" class="ceo-perf-btn gold" data-coach-id="${_escAttr(cs.id || cs.key)}" data-coach-name="${_escAttr(cs.name)}" onclick="window._ceoPerfFeedbackFromEl(this)">★ Feedback</button>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  if (tab === "students") {
+    const rows = model.studentRows.slice().sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || String(a.name).localeCompare(String(b.name)));
+    if (!rows.length) {
+      content.innerHTML = '<div class="ceo-perf-empty">No students match the selected filters.</div>';
+      return;
+    }
+    content.innerHTML = `
+      <div class="ceo-perf-table-wrap">
+        <table class="ceo-perf-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Coach</th>
+              <th>Center</th>
+              <th>Attendance</th>
+              <th>Homework</th>
+              <th>Fee Arrears</th>
+              <th>Perf Score</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r) => `
+              <tr>
+                <td>
+                  <div class="ceo-perf-name">${escapeHtml(r.name)}</div>
+                  <div class="ceo-perf-sub">${escapeHtml(r.status === "active" ? "Active" : r.status)}</div>
+                </td>
+                <td>${escapeHtml(r.coachName)}</td>
+                <td>${escapeHtml(r.centerName)}</td>
+                <td>${_perfAttCell(r.attendancePct, r.attTotal ? `${r.attPresent} present${r.attLate ? ` • ${r.attLate} late` : ""} • ${r.attAbsent} absent` : "No attendance")}</td>
+                <td>
+                  ${r.homeworkPct !== null
+                    ? `<div style="font-weight:700;">${r.homeworkPct}%</div>${_perfBar(r.homeworkPct)}<div class="ceo-perf-sub">${r.hwCompleted}/${r.hwTotal} submitted</div>`
+                    : '<span class="ceo-perf-muted">—</span><div class="ceo-perf-sub">No submissions</div>'}
+                </td>
+                <td>${r.arrears > 0 ? `<span style="color:var(--ceo-danger);font-weight:700;">₹${r.arrears.toLocaleString("en-IN")}</span>` : '<span class="ceo-perf-muted">₹0</span>'}</td>
+                <td>${_perfScoreBadge(r.score)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  // Center-wise (default)
+  if (!model.centerRows.length) {
+    content.innerHTML = '<div class="ceo-perf-empty">No centers match the selected filters.</div>';
+    return;
+  }
+  content.innerHTML = `
+    <div class="ceo-perf-table-wrap">
+      <table class="ceo-perf-table">
+        <thead>
+          <tr>
+            <th>Center</th>
+            <th>Students</th>
+            <th>Coaches</th>
+            <th>Attendance</th>
+            <th>Homework</th>
+            <th>Admin Feedback</th>
+            <th>Revenue (period)</th>
+            <th>Perf Score</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${model.centerRows.map((c) => `
+            <tr>
+              <td>
+                <div class="ceo-perf-name">${escapeHtml(c.name)}</div>
+                <div class="ceo-perf-sub">${escapeHtml(c.code || "")}${String(c.status).toLowerCase() === "inactive" ? " • Inactive" : ""}</div>
+              </td>
+              <td style="font-variant-numeric:tabular-nums;">${c.studentCount}</td>
+              <td style="font-variant-numeric:tabular-nums;">${c.coachCount}</td>
+              <td>${_perfAttCell(c.attendancePct, c.attTotal ? `${c.attTotal} marked` : "No attendance")}</td>
+              <td>
+                <div>${c.hwAssigned} assigned</div>
+                ${c.hwSubTotal > 0 ? `<div class="ceo-perf-sub">${c.homeworkPct}% submissions done</div>` : '<div class="ceo-perf-sub">No submissions yet</div>'}
+              </td>
+              <td>${_perfFeedbackCell(c.feedbackAvg || 0, c.feedbackCount)}</td>
+              <td style="font-variant-numeric:tabular-nums;">₹${Math.round(c.revenue).toLocaleString("en-IN")}</td>
+              <td>${_perfScoreBadge(c.score)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+window.renderCeoPerformancePage = async function (force) {
+  const content = $("ceo-perf-content");
+  if (!content) return;
+  if (!window._ceoPerfState.loaded) {
+    content.innerHTML = '<div class="ceo-perf-empty">Loading performance data…</div>';
+  }
+  await _fetchCeoPerfData(force === true);
+  _renderCeoPerfCenterFilter();
+  const model = _buildCeoPerfModel();
+  _renderCeoPerfKpis(model);
+  _renderCeoPerfTab(model);
+};
+
+window.refreshCeoPerformancePage = async function () {
+  await window.renderCeoPerformancePage(true);
+  if (window.toast) window.toast("Performance data refreshed", "success");
+};
+
+window.switchCeoPerfTab = function (tab) {
+  window._ceoPerfState.tab = tab || "centers";
+  if (!window._ceoPerfState.loaded) {
+    window.renderCeoPerformancePage();
+    return;
+  }
+  const model = _buildCeoPerfModel();
+  _renderCeoPerfTab(model);
+};
+
+// ── Coach Admin Feedback modal ──
+window._ceoPerfFeedbackFromEl = function (el) {
+  if (!el) return;
+  window.openCoachFeedbackModal(el.getAttribute("data-coach-id") || "", el.getAttribute("data-coach-name") || "Coach");
+};
+
+window._loadCoachFeedbackHistory = async function (coachId) {
+  const hist = $("cf-history");
+  if (!hist) return;
+  if (!coachId) {
+    hist.innerHTML = '<div class="ceo-cf-empty">No coach linked — feedback will still be recorded.</div>';
+    return;
+  }
+  const data = await _perfFetchJson("/api/coach-feedback?coach_id=" + encodeURIComponent(coachId) + "&limit=20");
+  const list = _perfArr(data);
+  if (!list.length) {
+    hist.innerHTML = '<div class="ceo-cf-empty">No feedback recorded yet for this coach.</div>';
+    return;
+  }
+  hist.innerHTML = list.map((f) => {
+    const rating = Math.max(1, Math.min(5, Number(f.rating) || 1));
+    const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
+    const dt = f.created_at ? new Date(f.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+    return `
+      <div class="ceo-cf-item">
+        <div class="ceo-cf-item-top">
+          <span class="ceo-cf-stars">${stars}</span>
+          <span class="ceo-cf-date">${escapeHtml(dt)}${f.given_by ? " • " + escapeHtml(f.given_by) : ""}</span>
+        </div>
+        ${f.comments ? `<div class="ceo-cf-comment">${escapeHtml(f.comments)}</div>` : ""}
+        <button type="button" class="ceo-cf-del" onclick="window.deleteCoachFeedback('${_escAttr(f.id)}')">Delete</button>
+      </div>
+    `;
+  }).join("");
+};
+
+window.openCoachFeedbackModal = async function (coachId, coachName) {
+  if (!$("coach-feedback-modal")) return;
+  $("coach-feedback-title").textContent = "Coach Feedback" + (coachName ? " — " + coachName : "");
+  $("cf-coach-id").value = coachId || "";
+  $("cf-rating").value = "5";
+  $("cf-comments").value = "";
+  const hist = $("cf-history");
+  if (hist) hist.innerHTML = '<div class="ceo-cf-empty">Loading previous feedback…</div>';
+  openModal("coach-feedback-modal");
+  await window._loadCoachFeedbackHistory(coachId);
+};
+
+window.saveCoachFeedback = async function () {
+  const coachId = $("cf-coach-id") ? $("cf-coach-id").value : "";
+  const rating = parseInt($("cf-rating") ? $("cf-rating").value : "", 10);
+  const comments = $("cf-comments") ? $("cf-comments").value.trim() : "";
+  if (!coachId) { toast("No coach selected", "error"); return; }
+  if (!(rating >= 1 && rating <= 5)) { toast("Select a rating between 1 and 5", "error"); return; }
+  try {
+    const res = await apiCall("/api/coach-feedback", {
+      method: "POST",
+      body: JSON.stringify({ coach_id: coachId, rating, comments, given_by: "CEO" }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save feedback: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Coach feedback saved", "success");
+    closeModal("coach-feedback-modal");
+    window._ceoPerfState.loaded = false;
+    if ($("page-ceo-performance") && $("page-ceo-performance").classList.contains("active")) {
+      window.renderCeoPerformancePage();
+    }
+  } catch (e) {
+    toast("Failed to save feedback: " + e.message, "error");
+  }
+};
+
+window.deleteCoachFeedback = async function (id) {
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/coach-feedback?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to delete feedback: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Feedback deleted", "success");
+    const coachId = $("cf-coach-id") ? $("cf-coach-id").value : "";
+    await window._loadCoachFeedbackHistory(coachId);
+    window._ceoPerfState.loaded = false;
+    if ($("page-ceo-performance") && $("page-ceo-performance").classList.contains("active")) {
+      window.renderCeoPerformancePage();
+    }
+  } catch (e) {
+    toast("Failed to delete feedback: " + e.message, "error");
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CEO STAFF & DEPARTMENTS
+// ═══════════════════════════════════════════════════════════════════════════════
+window._ceoStaffState = { loaded: false, departments: [], staff: [], coaches: [] };
+window._ceoDeleteDeptId = null;
+window._ceoDeleteStaffId = null;
+
+async function _fetchCeoStaffData(force) {
+  const st = window._ceoStaffState;
+  if (st.loaded && !force) return;
+  if (window._ceoStaffFetching) {
+    try { await window._ceoStaffFetching; } catch (_) {}
+    if (!force) return;
+  }
+  const task = (async () => {
+    const [d, s, c] = await Promise.all([
+      _perfFetchJson("/api/departments"),
+      _perfFetchJson("/api/staff"),
+      _perfFetchJson("/api/coaches"),
+    ]);
+    st.departments = d !== null && d !== undefined ? _perfArr(d) : st.departments;
+    st.staff = s !== null && s !== undefined ? _perfArr(s) : st.staff;
+    if (c !== null && c !== undefined) st.coaches = _perfArr(c);
+    else if (!st.coaches.length) {
+      st.coaches = Array.isArray(window.allCoaches) ? window.allCoaches : ((window._ceoPerfState && window._ceoPerfState.coaches) || []);
+    }
+    st.loaded = true;
+  })();
+  window._ceoStaffFetching = task;
+  try { await task; } finally { if (window._ceoStaffFetching === task) window._ceoStaffFetching = null; }
+}
+
+function _staffStatusBadge(status) {
+  const st = String(status || "active").toLowerCase();
+  const cls = st === "active" ? "active" : (st === "on_leave" ? "on_leave" : "inactive");
+  const label = st === "on_leave" ? "On Leave" : (st === "inactive" ? "Inactive" : "Active");
+  return `<span class="ceo-status-badge ${cls}">${label}</span>`;
+}
+
+function _findCoachForStaff(staffRow, coaches) {
+  if (!staffRow) return null;
+  if (staffRow.linked_coach_id) {
+    const linked = (coaches || []).find((c) => String(c.id) === String(staffRow.linked_coach_id));
+    if (linked) return linked;
+  }
+  const isCoachLike = !!staffRow.is_coach || /coach/i.test(String(staffRow.designation || ""));
+  if (!isCoachLike) return null;
+  const nm = _perfNorm(staffRow.full_name || staffRow.name);
+  if (!nm) return null;
+  return (coaches || []).find((c) => _perfNorm(c.name || c.full_name) === nm) || null;
+}
+
+function _renderDeptGrid() {
+  const grid = $("ceo-dept-grid");
+  if (!grid) return;
+  const st = window._ceoStaffState;
+  const depts = st.departments || [];
+  const badge = $("dept-count-badge");
+  if (badge) badge.textContent = String(depts.length);
+  if (!depts.length) {
+    grid.innerHTML = '<div class="ceo-staff-empty">No departments yet. Click <strong>＋ Department</strong> to create Development, Social Media, Marketing and more.</div>';
+    return;
+  }
+  grid.innerHTML = depts.map((d) => {
+    const count = (st.staff || []).filter((s) => String(s.department_id || "") === String(d.id)).length;
+    const active = String(d.status || "active").toLowerCase() !== "inactive";
+    return `
+      <div class="ceo-entity-card ceo-dept-card${active ? "" : " inactive"}">
+        <div class="ceo-entity-card-top">
+          <div>
+            <div class="ceo-entity-title">${escapeHtml(d.name)}</div>
+            <div class="ceo-entity-sub">${count} employee${count === 1 ? "" : "s"}</div>
+          </div>
+          ${_staffStatusBadge(d.status)}
+        </div>
+        ${d.description ? `<div class="ceo-entity-desc">${escapeHtml(d.description)}</div>` : ""}
+        <div class="ceo-entity-actions">
+          <button type="button" class="ceo-mini-btn" onclick="window.editDepartment('${_escAttr(d.id)}')">✏️ Edit</button>
+          ${active ? `<button type="button" class="ceo-mini-btn danger" onclick="window.openDeleteDepartmentModal('${_escAttr(d.id)}')">🗑️ Deactivate</button>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function _populateStaffDeptFilter() {
+  const sel = $("staff-dept-filter");
+  if (!sel) return;
+  const st = window._ceoStaffState;
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">All Departments</option>' +
+    (st.departments || []).map((d) => `<option value="${_escAttr(d.id)}">${escapeHtml(d.name)}${String(d.status || "").toLowerCase() === "inactive" ? " (inactive)" : ""}</option>`).join("");
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function _populateStaffDeptSelect(selectedId) {
+  const sel = $("staff-department");
+  if (!sel) return;
+  const depts = window._ceoStaffState.departments || [];
+  sel.innerHTML = '<option value="">Select Department</option>' +
+    depts.map((d) => `<option value="${_escAttr(d.id)}">${escapeHtml(d.name)}${String(d.status || "").toLowerCase() === "inactive" ? " (inactive)" : ""}</option>`).join("");
+  sel.value = selectedId ? String(selectedId) : "";
+  if (sel.value !== String(selectedId || "")) sel.value = "";
+}
+
+function _populateStaffCoachSelect(selectedId) {
+  const sel = $("staff-linked-coach");
+  if (!sel) return;
+  const coaches = window._ceoStaffState.coaches || [];
+  sel.innerHTML = '<option value="">None</option>' +
+    coaches.map((c) => `<option value="${_escAttr(c.id)}">${escapeHtml(c.name || c.full_name || "Coach")}</option>`).join("");
+  sel.value = selectedId ? String(selectedId) : "";
+  if (sel.value !== String(selectedId || "")) sel.value = "";
+}
+
+window.renderCeoStaffTable = function () {
+  const tbody = $("ceo-staff-tbody");
+  if (!tbody) return;
+  const st = window._ceoStaffState;
+  const deptFilter = $("staff-dept-filter") ? $("staff-dept-filter").value : "";
+  const statusFilter = $("staff-status-filter") ? $("staff-status-filter").value : "";
+  const search = $("staff-search") ? $("staff-search").value.trim().toLowerCase() : "";
+  const badge = $("staff-count-badge");
+  const allStaff = st.staff || [];
+  if (badge) badge.textContent = String(allStaff.length);
+
+  const deptName = (id) => {
+    if (!id) return "";
+    const d = (st.departments || []).find((x) => String(x.id) === String(id));
+    return d ? d.name : "";
+  };
+
+  const rows = allStaff.filter((s) => {
+    if (deptFilter && String(s.department_id || "") !== deptFilter) return false;
+    if (statusFilter && String(s.status || "active").toLowerCase() !== statusFilter) return false;
+    if (search) {
+      const hay = [
+        s.full_name, s.name, s.employee_id, s.designation, s.email, s.phone, deptName(s.department_id)
+      ].map((v) => String(v || "").toLowerCase()).join(" ");
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    const msg = allStaff.length
+      ? "No employees match your filters."
+      : "No employees yet. Click <strong>＋ Add Employee</strong> to add your first staff member — employee IDs are generated automatically (EMP-001, EMP-002…).";
+    tbody.innerHTML = `<tr><td colspan="9" class="ceo-perf-table-empty">${msg}</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((s) => {
+    const stt = String(s.status || "active").toLowerCase();
+    const dName = deptName(s.department_id);
+    const coach = _findCoachForStaff(s, st.coaches || []);
+    const contact = [
+      s.email ? `<div>${escapeHtml(s.email)}</div>` : "",
+      s.phone ? `<div class="ceo-perf-sub">${escapeHtml(s.phone)}</div>` : "",
+    ].join("");
+    const salary = Number(s.salary);
+    return `
+      <tr>
+        <td><span class="ceo-emp-id">${escapeHtml(s.employee_id || "—")}</span></td>
+        <td>
+          <div class="ceo-staff-name">${escapeHtml(s.full_name || s.name || "—")}</div>
+          ${(s.is_coach || coach) ? '<span class="ceo-mini-tag">Coach</span>' : ""}
+        </td>
+        <td>${s.designation ? escapeHtml(s.designation) : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td>${dName ? `<span class="ceo-dept-pill">${escapeHtml(dName)}</span>` : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td>${contact || '<span class="ceo-perf-muted">—</span>'}</td>
+        <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(salary) && salary > 0 ? "₹" + salary.toLocaleString("en-IN") : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td style="white-space:nowrap;">${s.join_date ? escapeHtml(String(s.join_date).slice(0, 10)) : '<span class="ceo-perf-muted">—</span>'}</td>
+        <td>${_staffStatusBadge(stt)}</td>
+        <td>
+          <div class="ceo-actions-cell">
+            ${coach ? `<button type="button" class="ceo-perf-btn gold" data-coach-id="${_escAttr(coach.id)}" data-coach-name="${_escAttr(coach.name || coach.full_name || s.full_name)}" onclick="window._ceoPerfFeedbackFromEl(this)">★ Feedback</button>` : ""}
+            <button type="button" class="ceo-perf-btn" onclick="window.editStaff('${_escAttr(s.id)}')">✏️ Edit</button>
+            ${stt !== "inactive" ? `<button type="button" class="ceo-perf-btn" onclick="window.openDeleteStaffModal('${_escAttr(s.id)}')">⛔ Deactivate</button>` : ""}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+};
+
+window.renderCeoStaffPage = async function (force) {
+  const grid = $("ceo-dept-grid");
+  const tbody = $("ceo-staff-tbody");
+  if (!grid && !tbody) return;
+  if (!window._ceoStaffState.loaded) {
+    if (grid) grid.innerHTML = '<div class="ceo-staff-empty">Loading departments…</div>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="ceo-perf-table-empty">Loading employees…</td></tr>';
+  }
+  await _fetchCeoStaffData(force === true);
+  _renderDeptGrid();
+  _populateStaffDeptFilter();
+  window.renderCeoStaffTable();
+};
+
+// ── Department CRUD ──
+window.openDepartmentModal = function (dept = null) {
+  if (!$("department-modal")) return;
+  const title = $("department-modal-title");
+  if (title) title.textContent = dept ? "Edit Department" : "Add Department";
+  if ($("dept-modal-id")) $("dept-modal-id").value = dept ? (dept.id || "") : "";
+  if ($("dept-name")) $("dept-name").value = dept ? (dept.name || "") : "";
+  if ($("dept-description")) $("dept-description").value = dept ? (dept.description || "") : "";
+  if ($("dept-status")) $("dept-status").value = dept ? (dept.status || "active") : "active";
+  openModal("department-modal");
+};
+
+window.editDepartment = function (id) {
+  const dept = (window._ceoStaffState.departments || []).find((d) => String(d.id) === String(id));
+  if (dept) window.openDepartmentModal(dept);
+};
+
+window.saveDepartment = async function () {
+  const id = $("dept-modal-id") ? $("dept-modal-id").value : "";
+  const name = $("dept-name") ? $("dept-name").value.trim() : "";
+  const description = $("dept-description") ? $("dept-description").value.trim() : "";
+  const status = $("dept-status") ? $("dept-status").value : "active";
+  if (!name) { toast("Department name is required", "error"); return; }
+  try {
+    const payload = { name, description, status };
+    const res = id
+      ? await apiCall("/api/departments?id=" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify(payload) })
+      : await apiCall("/api/departments", { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save department: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast(id ? "Department updated" : "Department created", "success");
+    closeModal("department-modal");
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to save department: " + e.message, "error");
+  }
+};
+
+window.openDeleteDepartmentModal = function (id) {
+  const dept = (window._ceoStaffState.departments || []).find((d) => String(d.id) === String(id));
+  if (!dept) return;
+  window._ceoDeleteDeptId = id;
+  const nameEl = $("delete-dept-name");
+  if (nameEl) nameEl.textContent = dept.name || "this department";
+  openModal("confirm-delete-department-modal");
+};
+
+window.confirmDeleteDepartment = async function () {
+  const id = window._ceoDeleteDeptId;
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/departments?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to deactivate department: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Department deactivated", "success");
+    closeModal("confirm-delete-department-modal");
+    window._ceoDeleteDeptId = null;
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to deactivate department: " + e.message, "error");
+  }
+};
+
+// ── Staff CRUD ──
+window.openStaffModal = function (staff = null) {
+  if (!$("staff-modal")) return;
+  const title = $("staff-modal-title");
+  if (title) title.textContent = staff ? "Edit Employee" : "Add Employee";
+  if ($("staff-modal-id")) $("staff-modal-id").value = staff ? (staff.id || "") : "";
+  if ($("staff-emp-id")) $("staff-emp-id").value = staff ? (staff.employee_id || "") : "";
+  if ($("staff-name")) $("staff-name").value = staff ? (staff.full_name || staff.name || "") : "";
+  if ($("staff-email")) $("staff-email").value = staff ? (staff.email || "") : "";
+  if ($("staff-phone")) $("staff-phone").value = staff ? (staff.phone || "") : "";
+  if ($("staff-designation")) $("staff-designation").value = staff ? (staff.designation || "") : "";
+  if ($("staff-salary")) $("staff-salary").value = (staff && Number(staff.salary) > 0) ? staff.salary : "";
+  if ($("staff-join-date")) $("staff-join-date").value = staff && staff.join_date ? String(staff.join_date).slice(0, 10) : "";
+  if ($("staff-status")) $("staff-status").value = staff ? (staff.status || "active") : "active";
+  if ($("staff-notes")) $("staff-notes").value = staff ? (staff.notes || "") : "";
+  if ($("staff-is-coach")) $("staff-is-coach").checked = staff ? !!staff.is_coach : false;
+
+  _populateStaffDeptSelect(staff ? staff.department_id : "");
+  _populateStaffCoachSelect(staff ? staff.linked_coach_id : "");
+
+  const coachSel = $("staff-linked-coach");
+  if (coachSel) {
+    coachSel.onchange = function () {
+      if (coachSel.value) {
+        if ($("staff-is-coach")) $("staff-is-coach").checked = true;
+        if ($("staff-designation") && !$("staff-designation").value.trim()) $("staff-designation").value = "Coach";
+      }
+    };
+  }
+  openModal("staff-modal");
+};
+
+window.editStaff = function (id) {
+  const staff = (window._ceoStaffState.staff || []).find((s) => String(s.id) === String(id));
+  if (staff) window.openStaffModal(staff);
+};
+
+window.saveStaff = async function () {
+  const id = $("staff-modal-id") ? $("staff-modal-id").value : "";
+  const fullName = $("staff-name") ? $("staff-name").value.trim() : "";
+  if (!fullName) { toast("Employee name is required", "error"); return; }
+  const linkedCoach = $("staff-linked-coach") ? ($("staff-linked-coach").value || null) : null;
+  const isCoach = !!($("staff-is-coach") && $("staff-is-coach").checked) || !!linkedCoach;
+  const salaryRaw = $("staff-salary") ? $("staff-salary").value : "";
+  const payload = {
+    full_name: fullName,
+    email: $("staff-email") ? ($("staff-email").value.trim() || null) : null,
+    phone: $("staff-phone") ? ($("staff-phone").value.trim() || null) : null,
+    department_id: $("staff-department") ? ($("staff-department").value || null) : null,
+    designation: $("staff-designation") ? ($("staff-designation").value.trim() || null) : null,
+    linked_coach_id: linkedCoach,
+    salary: salaryRaw === "" || salaryRaw == null ? 0 : Number(salaryRaw),
+    join_date: $("staff-join-date") ? ($("staff-join-date").value || null) : null,
+    status: $("staff-status") ? $("staff-status").value : "active",
+    notes: $("staff-notes") ? ($("staff-notes").value.trim() || null) : null,
+    is_coach: isCoach,
+  };
+  try {
+    const res = id
+      ? await apiCall("/api/staff?id=" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify(payload) })
+      : await apiCall("/api/staff", { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save employee: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    const saved = await res.json().catch(() => ({}));
+    toast(id
+      ? "Employee updated successfully"
+      : `Employee created${saved && saved.employee_id ? " • " + saved.employee_id : ""}`, "success");
+    closeModal("staff-modal");
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to save employee: " + e.message, "error");
+  }
+};
+
+window.openDeleteStaffModal = function (id) {
+  const staff = (window._ceoStaffState.staff || []).find((s) => String(s.id) === String(id));
+  if (!staff) return;
+  window._ceoDeleteStaffId = id;
+  const nameEl = $("delete-staff-name");
+  if (nameEl) nameEl.textContent = staff.full_name || staff.name || "this employee";
+  openModal("confirm-delete-staff-modal");
+};
+
+window.confirmDeleteStaff = async function () {
+  const id = window._ceoDeleteStaffId;
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/staff?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to deactivate employee: " + (err.error || `Server error ${res.status}`), "error");
+      return;
+    }
+    toast("Employee deactivated", "success");
+    closeModal("confirm-delete-staff-modal");
+    window._ceoDeleteStaffId = null;
+    await window.renderCeoStaffPage(true);
+  } catch (e) {
+    toast("Failed to deactivate employee: " + e.message, "error");
+  }
+};
+
+
+// ── Page initializer ──
+const _originalSetPage = window.setPage;
+window.setPage = function (p) {
+  _originalSetPage(p);
+  if (p === "ceo-dash") {
+    window.refreshCeoDashboard();
+  }
+  if (p === "ceo-performance") {
+    window.renderCeoPerformancePage();
+  }
+  if (p === "ceo-progress") {
+    window.ceoProgResetAndRender();
+  }
+  if (p === "ceo-centers") {
+    window.renderCeoCentersPage();
+  }
+  if (p === "ceo-staff") {
+    window.renderCeoStaffPage();
+  }
+  if (p === "ceo-academy-ops") {
+    var opsState = window._ceoOpsState || {};
+    window.switchOpsTab(opsState.active || "attendance", null);
+  }
+};
+
+// ====== CEO Academy Operations Hub: inline tab managers ======
+// Every tab renders its live manager UI inside the Academy Operations page
+// instead of navigating to a separate page. Content is mounted lazily on the
+// first open and kept mounted afterwards, so switching tabs is instant and
+// preserves filters, form inputs and scroll state. If one of the manager
+// pages is opened directly elsewhere, the same DOM nodes are moved back to it.
+window._ceoOpsTabs = {
+  attendance: { page: "attendance" },
+  schedules: { page: "schedules" },
+  batches: { page: "batches" },
+  events: { page: "events" },
+};
+window._ceoOpsState = { active: "attendance", mounted: {}, initialized: {} };
+
+window._ceoOpsTabElements = function (tabId) {
+  var cfg = window._ceoOpsTabs[tabId];
+  if (!cfg) return null;
+  return {
+    cfg: cfg,
+    src: document.getElementById("page-" + cfg.page),
+    host: document.getElementById("ops-host-" + tabId),
+    panel: document.getElementById("ops-panel-" + tabId),
+    btn: document.getElementById("ceo-ops-tab-" + tabId),
+  };
+};
+
+// Called from setPage() before a standalone manager page is shown: move the
+// live manager DOM back out of the Academy Operations host if it is there.
+window._ceoOpsRestoreForPage = function (pageId) {
+  var state = window._ceoOpsState;
+  if (!state) return;
+  Object.keys(window._ceoOpsTabs).forEach(function (tabId) {
+    var cfg = window._ceoOpsTabs[tabId];
+    if (cfg.page !== pageId || !state.mounted[tabId]) return;
+    var els = window._ceoOpsTabElements(tabId);
+    if (!els || !els.src || !els.host) return;
+    var frag = document.createDocumentFragment();
+    while (els.host.firstChild) frag.appendChild(els.host.firstChild);
+    els.src.appendChild(frag);
+    state.mounted[tabId] = false;
+    state.active = tabId;
+  });
+};
+
+window._ceoOpsMountTab = function (tabId) {
+  var state = window._ceoOpsState;
+  var els = window._ceoOpsTabElements(tabId);
+  if (!els || !els.src || !els.host) return false;
+  if (state.mounted[tabId]) return true;
+  els.host.innerHTML = "";
+  var frag = document.createDocumentFragment();
+  while (els.src.firstChild) frag.appendChild(els.src.firstChild);
+  els.host.appendChild(frag);
+  state.mounted[tabId] = true;
+  return true;
+};
+
+window._ceoOpsInitTab = function (tabId, firstOpen) {
+  if (tabId === "attendance") {
+    var dateEl = document.getElementById("att-date");
+    if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().split("T")[0];
+    if (window.renderAttendanceList) window.renderAttendanceList();
+    return;
+  }
+  if (tabId === "schedules") {
+    if (firstOpen) {
+      if (window.initSchedulePage) window.initSchedulePage();
+    } else if (window.refreshScheduleSelects) {
+      window.refreshScheduleSelects();
+    }
+    return;
+  }
+  if (tabId === "batches") {
+    if (window.renderBatchesGrid) window.renderBatchesGrid();
+    return;
+  }
+  if (tabId === "events") {
+    if (window.renderEvents) window.renderEvents();
+  }
+};
+
+window._ceoOpsUpdateHeaderCounts = function () {
+  var stuEl = document.getElementById("ceo-ops-total-students");
+  if (stuEl && Array.isArray(window.allStudents)) {
+    stuEl.textContent = String(window.allStudents.filter(function (s) {
+      return String(s.status || "active").toLowerCase() === "active";
+    }).length);
+  }
+  var coachEl = document.getElementById("ceo-ops-total-coaches");
+  if (coachEl && Array.isArray(window.allCoaches)) {
+    coachEl.textContent = String(window.allCoaches.filter(function (c) {
+      return String(c.status || "active").toLowerCase() !== "inactive";
+    }).length);
+  }
+};
+
+window.switchOpsTab = function (tabId, btnEl) {
+  var state = window._ceoOpsState;
+  var tabKey = window._ceoOpsTabs[tabId] ? tabId : "attendance";
+  state.active = tabKey;
+
+  document.querySelectorAll(".ceo-ops-panel").forEach(function (panel) {
+    panel.classList.toggle("active", panel.id === "ops-panel-" + tabKey);
+  });
+  document.querySelectorAll(".ceo-ops-tab").forEach(function (btn) {
+    var isActive = btn.id === "ceo-ops-tab-" + tabKey || (btnEl && btn === btnEl);
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+  });
+
+  if (window._ceoOpsMountTab(tabKey)) {
+    if (!state.initialized[tabKey]) {
+      state.initialized[tabKey] = true;
+      window._ceoOpsInitTab(tabKey, true);
+    }
+  }
+  window._ceoOpsUpdateHeaderCounts();
+};
+
+// Re-render only the active inline manager after a background data sync.
+window.refreshCeoOpsAfterSync = function () {
+  var state = window._ceoOpsState;
+  if (!state) return;
+  window._ceoOpsUpdateHeaderCounts();
+  var activePage = document.querySelector(".page.active");
+  if (!activePage || activePage.id !== "page-ceo-academy-ops") return;
+  var tabKey = state.active;
+  if (!state.initialized[tabKey] || !state.mounted[tabKey]) return;
+  if (tabKey === "schedules") {
+    if (window.refreshScheduleSelects) window.refreshScheduleSelects();
+  } else if (tabKey === "attendance") {
+    if (window.renderAttendanceList) window.renderAttendanceList();
+  } else if (tabKey === "batches") {
+    if (window.renderBatchesGrid) window.renderBatchesGrid();
+  } else if (tabKey === "events") {
+    if (window.renderEvents) window.renderEvents();
+  }
+};

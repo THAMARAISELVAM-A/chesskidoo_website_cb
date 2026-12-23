@@ -80,6 +80,30 @@
     }
   };
 
+  window.refreshScheduleSelects = function () {
+    const studentSel = document.getElementById("sch-student-select");
+    const coachSel = document.getElementById("sch-coach-select");
+    const prevStudent = studentSel ? studentSel.value : "";
+    const prevCoach = coachSel ? coachSel.value : "";
+    populateStudentSelect();
+    populateCoachSelect();
+    if (studentSel && prevStudent) studentSel.value = prevStudent;
+    if (coachSel && prevCoach) coachSel.value = prevCoach;
+    const batchSel = document.getElementById("sch-batch-select");
+    const groupPanel = document.getElementById("sch-group-panel");
+    if (
+      batchSel &&
+      batchSel.options.length <= 1 &&
+      window.allBatches &&
+      window.allBatches.length &&
+      groupPanel &&
+      groupPanel.style.display !== "none" &&
+      window.toggleScheduleGroup
+    ) {
+      window.toggleScheduleGroup();
+    }
+  };
+
   window.initSchedulePage = function () {
     populateStudentSelect();
     populateCoachSelect();
