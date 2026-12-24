@@ -16022,7 +16022,7 @@ let homeworkLoadPromise = null;
 
           }
 
-          logAudit("students", "new", null, { count: dedupedStuds.length });
+          logAudit("students", "new", "create", null, { count: dedupedStuds.length });
 
           lastStudCount = dedupedStuds.length;
 
@@ -17332,6 +17332,11 @@ setTimeout(function () {
 
 
   function logAudit(table, recordId, action, oldValue, newValue) {
+
+    // The audit edge function rejects rows without a table/action; skip
+    // malformed calls instead of firing a 400 request from the console.
+
+    if (!table || !action) return;
 
     // Save to Supabase database
 
