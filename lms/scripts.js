@@ -8038,7 +8038,7 @@
 
       const res = await apiCall("/api/events?id=" + id, { method: "DELETE" });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Event deleted!", "success");
 
@@ -8220,7 +8220,7 @@
 
         const res = await apiCall(endpoint, { method: "DELETE" });
 
-        if (res.ok) {
+        if (res && res.ok) {
 
           logAudit(auditTarget, id, "delete", { id }, null);
 
@@ -10296,7 +10296,7 @@
 
       const res = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/inr.json');
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         const data = await res.json();
 
@@ -12746,7 +12746,7 @@
 
             });
 
-            if (res.ok) {
+            if (res && res.ok) {
 
               toast("Student marked Present!", "success");
 
@@ -13460,7 +13460,7 @@
 
         const res = await apiCall("/api/expenditures");
 
-        if (res.ok) {
+        if (res && res.ok) {
 
           const json = await res.json();
 
@@ -13546,7 +13546,7 @@
 
       const res = await apiCall("/api/expenditures");
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         const json = await res.json();
 
@@ -14430,7 +14430,7 @@
 
         ]);
 
-        if (res1.ok) {
+        if (res1 && res1.ok) {
 
           const d = await res1.json();
 
@@ -14440,7 +14440,7 @@
 
         }
 
-        if (res2.ok) {
+        if (res2 && res2.ok) {
 
           const d = await res2.json();
 
@@ -14450,7 +14450,7 @@
 
         }
 
-        if (res3.ok) {
+        if (res3 && res3.ok) {
 
           const d = await res3.json();
 
@@ -14460,7 +14460,7 @@
 
         }
 
-        if (res4.ok) {
+        if (res4 && res4.ok) {
 
           const d = await res4.json();
 
@@ -14471,7 +14471,7 @@
 
         }
 
-        if (res5.ok) {
+        if (res5 && res5.ok) {
 
           const d = await res5.json();
 
@@ -14481,7 +14481,7 @@
 
         }
 
-        if (res6.ok) {
+        if (res6 && res6.ok) {
 
           const d = await res6.json();
 
@@ -14491,7 +14491,7 @@
 
         }
 
-        if (res7.ok) {
+        if (res7 && res7.ok) {
 
           const d = await res7.json();
 
@@ -14501,7 +14501,7 @@
 
         }
 
-        if (res8.ok) {
+        if (res8 && res8.ok) {
 
           const d = await res8.json();
 
@@ -14612,7 +14612,7 @@
           }, 2000);
         }
 
-        if (res9.ok) {
+        if (res9 && res9.ok) {
 
           const d = await res9.json();
 
@@ -14622,7 +14622,7 @@
 
         }
 
-        if (res10.ok) {
+        if (res10 && res10.ok) {
 
           const d = await res10.json();
 
@@ -14632,7 +14632,7 @@
 
         }
 
-        if (res11.ok) {
+        if (res11 && res11.ok) {
 
           const d = await res11.json();
 
@@ -14642,7 +14642,7 @@
 
         }
 
-        if (res12.ok) {
+        if (res12 && res12.ok) {
 
           const d = await res12.json();
 
@@ -15327,7 +15327,7 @@ let homeworkLoadPromise = null;
 
         const res = await apiCall("/api/homework", { silent: true });
 
-        if (res.ok) {
+        if (res && res.ok) {
 
           const d = await res.json();
 
@@ -21552,7 +21552,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         // AUTOMATION: Create/delete transaction record if payment status was manually changed.
 
@@ -22806,7 +22806,7 @@ due_date: (function () {
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         logAudit("students", "new", "create", null, data);
 
@@ -25158,7 +25158,7 @@ due_date: (function () {
             method: "PUT",
             body: JSON.stringify(data),
           });
-          if (res.ok) {
+          if (res && res.ok) {
             success = true;
             coachResult = await res.json().catch(() => ({}));
           }
@@ -25225,7 +25225,7 @@ due_date: (function () {
             method: "POST",
             body: JSON.stringify(data),
           });
-          if (res.ok) {
+          if (res && res.ok) {
             success = true;
             coachResult = await res.json().catch(() => ({}));
           }
@@ -26189,7 +26189,7 @@ due_date: (function () {
 
 
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast(id ? "Event updated!" : "Event created!", "success");
 
@@ -26597,7 +26597,7 @@ due_date: (function () {
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Student added to batch", "success");
 
@@ -26659,7 +26659,7 @@ due_date: (function () {
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Student removed from batch", "success");
 
@@ -27435,7 +27435,7 @@ due_date: (function () {
 
           .then((res) => {
 
-            if (res.ok) return res.json();
+            if (res && res.ok) return res.json();
 
             return null;
 
@@ -27838,7 +27838,7 @@ due_date: (function () {
 
       }
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Achievement saved!", "success");
 
@@ -29761,7 +29761,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Record deleted", "success");
 
@@ -29966,7 +29966,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Coach salary marked as paid", "success");
 
@@ -30042,7 +30042,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Coach salary marked as pending", "warning");
 
@@ -31641,7 +31641,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
         const res = await apiCall(`/api/coaches?id=${id}`, { method: "DELETE" });
 
-        if (res.ok) apiSuccess = true;
+        if (res && res.ok) apiSuccess = true;
 
       } catch (err) {
 
@@ -32909,7 +32909,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
         });
 
-        if (res.ok) successCount++;
+        if (res && res.ok) successCount++;
 
       } catch (e) {
 
@@ -32953,7 +32953,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
       const res = await fetch("/api/razorpay/config");
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         const data = await res.json();
 
@@ -35069,7 +35069,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
       apiCall("/api/attendance?limit=1000", { silent: true }).then(res => {
 
-        if (res.ok) return res.json();
+        if (res && res.ok) return res.json();
 
         return [];
 
@@ -35717,7 +35717,7 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         toast("Details updated successfully!", "success");
 
@@ -41008,7 +41008,7 @@ window.deleteStudent = deleteStudent;
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         s.chessable_username = inputVal;
 
@@ -41408,7 +41408,7 @@ window.deleteStudent = deleteStudent;
 
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
 
         s.chessable_username = inputVal;
 
@@ -44388,7 +44388,7 @@ window.saveCenter = async function () {
       });
     }
 
-    if (res.ok) {
+    if (res && res.ok) {
       toast(id ? "Center updated successfully!" : "Center created successfully!", "success");
       closeModal("center-modal");
       window.renderCeoCentersPage();
@@ -44417,7 +44417,7 @@ window.confirmDeleteCenter = async function () {
 
   try {
     const res = await apiCall(`/api/centers?id=${deleteCenterId}`, { method: "DELETE" });
-    if (res.ok) {
+    if (res && res.ok) {
       toast("Center deactivated successfully!", "success");
       closeModal("confirm-delete-center-modal");
       window.renderCeoCentersPage();
