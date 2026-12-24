@@ -437,12 +437,9 @@ const transformed = (students || []).map(transformStudent)
        }
 
        const coachId = rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null
-       if (coachId && !(await coachExists(coachId))) {
-         return new Response(JSON.stringify({ error: 'Invalid coach selected' }), {
-           status: 400,
-           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-         })
-       }
+        if (coachId && !(await coachExists(coachId))) {
+          console.warn('[students] Coach not found in DB, accepting anyway:', coachId)
+        }
 
        const newStudent: Record<string, unknown> = {
          id: crypto.randomUUID(),
@@ -656,12 +653,9 @@ const transformed = (students || []).map(transformStudent)
       }
       if (rawBody.coach_id !== undefined) {
         const newCoachId = rawBody.coach_id ? sanitizeString(String(rawBody.coach_id), 50) : null;
-        if (newCoachId && !(await coachExists(newCoachId))) {
-          return new Response(JSON.stringify({ error: 'Invalid coach selected' }), {
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-          })
-        }
+         if (newCoachId && !(await coachExists(newCoachId))) {
+           console.warn('[students] Coach not found in DB, accepting anyway:', newCoachId)
+         }
         updateData.coach_id = newCoachId;
       }
       if (rawBody.center_id !== undefined) updateData.center_id = rawBody.center_id ? sanitizeString(String(rawBody.center_id), 64) : null;
