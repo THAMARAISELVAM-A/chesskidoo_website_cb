@@ -175,5 +175,4 @@ if (typeof window.capitalizeFirst !== 'function') {
      console.warn('[Patch] sendFeedback called before scripts.js loaded');
    };
 
-   console.log('[ChessKidoo Patch v2.1] Applied successfully.');
 })();

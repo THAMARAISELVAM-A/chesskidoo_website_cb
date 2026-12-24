@@ -191,18 +191,15 @@ function initStudentPageObserver() {
 
   window.renderCoachBatches = function () {
     if (window.role !== 'coach' && !window.__adminImpersonatingCoach) {
-      console.log('[Batches] Not coach role, skipping');
       return;
     }
     const coachId = window.currentCoachId || window.userId || getCurrentCoachIdFromStorage();
     if (!coachId) {
-      console.log('[Batches] No coachId found');
       return;
     }
 
     const tbody = document.getElementById('coach-batches-tbody');
     if (!tbody) {
-      console.log('[Batches] tbody not found');
       return;
     }
 
@@ -212,7 +209,6 @@ function initStudentPageObserver() {
       .filter(b => !searchTerm || (b.name || '').toLowerCase().includes(searchTerm))
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
-    console.log('[Batches] coachId:', coachId, 'total batches:', (window.allBatches || []).length, 'myBatches:', myBatches.length);
 
     if (myBatches.length === 0) {
       tbody.innerHTML = '<tr><td colspan="7" class="coach-loading-cell">No batches found.</td></tr>';
@@ -490,7 +486,6 @@ function initStudentPageObserver() {
     const view = (filterDayOrView === 'weekly' || filterDayOrView === 'monthly') ? filterDayOrView : (window.coachScheduleView || 'weekly');
     const filterDay = view === 'weekly' ? (filterDayOrView === 'weekly' ? 'all' : filterDayOrView) : 'all';
     window.coachScheduleView = view;
-    console.log("[CoachSchedule] renderCoachSchedule view=", view, "filterDay=", filterDay, "coachId=", coachId, "myBatches=", myBatches.length, "myStudents=", myStudents.length);
 
     const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const SHORT_DAYS = { 'mon': 'Monday', 'monday': 'Monday', 'tue': 'Tuesday', 'tuesday': 'Tuesday', 'wed': 'Wednesday', 'wednesday': 'Wednesday', 'thu': 'Thursday', 'thursday': 'Thursday', 'fri': 'Friday', 'friday': 'Friday', 'sat': 'Saturday', 'saturday': 'Saturday', 'sun': 'Sunday', 'sunday': 'Sunday' };

@@ -185,13 +185,11 @@
   // Parses the embedded schedule tag from the notes column. Supports the new
   // sanitization-safe [SCHEDULE64:...] format and the legacy [SCHEDULE:{...}].
   window.extractScheduleJSON = function (notesString, student = null) {
-    console.log("[Schedule] extractScheduleJSON notesLen=", (notesString || "").length, "studentId=", student?.id, "studentDays=", student?.days, "allBatches=", (window.allBatches || []).length);
     if (notesString) {
       const m64 = notesString.match(/\[SCHEDULE64:([A-Za-z0-9+/=]+)\]/);
       if (m64 && m64[1]) {
         const decoded = decodeSchedulePayload(m64[1]);
         if (decoded) {
-          console.log("[Schedule] extractScheduleJSON decoded from SCHEDULE64", decoded);
           return decoded;
         }
       }
@@ -199,15 +197,12 @@
       if (match && match[1]) {
         try {
           const parsed = JSON.parse(match[1]);
-          console.log("[Schedule] extractScheduleJSON decoded from legacy SCHEDULE", parsed);
           return parsed;
         } catch (e) {
           console.warn("Failed to parse legacy schedule JSON", e);
         }
       }
-      console.log("[Schedule] extractScheduleJSON no schedule tag found in notes");
     } else {
-      console.log("[Schedule] extractScheduleJSON notes empty for student", student?.id);
     }
 
     // FALLBACK: Check student's days column first, then live batch lookup
@@ -228,7 +223,6 @@
             : "",
           isMatrixOverride: false,
         };
-        console.log("[Schedule] extractScheduleJSON fallback from student.days", result);
         return result;
       }
       // Second try: Look up student's live batch schedule dynamically
@@ -239,7 +233,6 @@
             : (window.parseStudentIds ? window.parseStudentIds(b.student_ids) : []);
           return ids.includes(String(student.id)) || (student.batch_id && String(student.batch_id) === String(b.id)) || (student.batch && String(student.batch) === String(b.name));
         });
-        console.log("[Schedule] extractScheduleJSON batch lookup found=", !!myBatch, myBatch?.name, myBatch?.days, myBatch?.time_slot);
         if (myBatch) {
           const coaches = window.allCoaches || window.coaches || [];
           const c = coaches.find(
@@ -254,12 +247,10 @@
               "",
             isMatrixOverride: false,
           };
-          console.log("[Schedule] extractScheduleJSON fallback from batch", result);
           return result;
         }
       }
     }
-    console.log("[Schedule] extractScheduleJSON returning null");
     return null;
   };
 
@@ -273,7 +264,6 @@
 
   window.renderChildWeeklySchedule = function (student, schedData) {
     const container = document.getElementById("child-weekly-schedule-container");
-    console.log("[Schedule] renderChildWeeklySchedule called student=", student?.id, "container=", !!container, "schedDataProvided=", !!schedData);
     if (!container) return;
     if (!student) {
       student = window.currentStudent;
@@ -287,7 +277,6 @@
     if (!schedData) {
       schedData = window.extractScheduleJSON(student.notes, student);
     }
-    console.log("[Schedule] weekly schedData=", !!schedData, "regDays=", schedData?.regDays, "allBatches=", (window.allBatches || []).length);
     if (!schedData) {
       container.innerHTML = `<div class="empty-state" style="padding:24px;"><span class="empty-icon">📆</span><p>No schedule found.</p></div>`;
       return;
@@ -753,7 +742,7 @@
       }
        const ultimateFallback = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(studentName + " - Chess Class") + "&dates=" + new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z/" + new Date(Date.now() + 3600000).toISOString().replace(/[-:]/g, "").split(".")[0] + "Z&details=" + encodeURIComponent("Coach: " + (coachName || "TBD") + "\nTime: " + (regTime || "TBD")) + "&location=" + encodeURIComponent(meetLink || "ChessKidoo Academy");
        const finalCalLink = calLink || (window.buildFallbackCalendarLink ? window.buildFallbackCalendarLink(studentName + " - Chess Class", regDays, regTime, coachName, meetLink) : null) || ultimateFallback;
-       const calendarBtn = finalCalLink ? `<a href="${finalCalLink}" target="_blank" style="background:#1c2030; border:1px solid #2c3242; color:#ffffff; padding:10px 20px; border-radius:4px; text-decoration:none; font-weight:600; font-size:13px; cursor:pointer; transition:all 0.2s; display:inline-flex; align-items:center; gap:6px;" onmouseover="this.style.background='#2c3242'" onmouseout="this.style.background='#1c2030'" onclick="console.log('GCal URL:', '${String(finalCalLink).replace(/'/g, "\\'")}'); window.toast && window.toast('Opening Google Calendar...', 'info');">Add to Google Calendar 📅</a>` : `<button disabled title="Schedule data incomplete" style="background:#1c2030; border:1px solid #2c3242; color:#ffffff; padding:10px 20px; border-radius:4px; font-weight:600; font-size:13px; cursor:not-allowed; opacity:0.7; display:inline-flex; align-items:center; gap:6px;">Add to Google Calendar 📅</button>`;
+       const calendarBtn = finalCalLink ? `<a href="${finalCalLink}" target="_blank" style="background:#1c2030; border:1px solid #2c3242; color:#ffffff; padding:10px 20px; border-radius:4px; text-decoration:none; font-weight:600; font-size:13px; cursor:pointer; transition:all 0.2s; display:inline-flex; align-items:center; gap:6px;" onmouseover="this.style.background='#2c3242'" onmouseout="this.style.background='#1c2030'" onclick="window.toast && window.toast('Opening Google Calendar...', 'info');">Add to Google Calendar 📅</a>` : `<button disabled title="Schedule data incomplete" style="background:#1c2030; border:1px solid #2c3242; color:#ffffff; padding:10px 20px; border-radius:4px; font-weight:600; font-size:13px; cursor:not-allowed; opacity:0.7; display:inline-flex; align-items:center; gap:6px;">Add to Google Calendar 📅</button>`;
       actionButtons = `
                 <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; justify-content:center;">
                     ${meetLink ? `<a href="${meetLink}" target="_blank" style="background:${coachColor}; color:#ffffff; padding:10px 20px; border-radius:4px; text-decoration:none; font-weight:600; font-size:13px; box-shadow:0 4px 15px rgba(0,0,0,0.3); display:flex; align-items:center; gap:6px;">Join Class 🎥</a>` : ""}
@@ -1249,24 +1238,19 @@
     }
 
     const schedData = window.extractScheduleJSON(student.notes, student);
-    console.log("[Schedule] renderChildSchedule id=", student.id, "name=", student.name, "notesLen=", (student.notes || "").length, "schedData=", !!schedData, "allBatches=", (window.allBatches || []).length);
 
     if (!schedData) {
-      console.log("[Schedule] Using fallback batch data for student", student.id, "student.batch_id=", student.batch_id, "student.batch=", student.batch, "student.days=", student.days);
       const studentBatches = (window.allBatches || []).filter((b) => {
         const ids = Array.isArray(b.student_ids)
           ? b.student_ids.map(String)
           : (window.parseStudentIds ? window.parseStudentIds(b.student_ids) : []);
         const match = ids.includes(String(student.id)) || (student.batch_id && String(student.batch_id) === String(b.id)) || (student.batch && String(student.batch) === String(b.name));
         if (!match) {
-          console.log("[Schedule] batch no-match id=", b.id, "name=", b.name, "days=", b.days, "time_slot=", b.time_slot, "student_ids=", ids.slice(0, 5));
         }
         return match;
       });
-      console.log("[Schedule] studentBatches fallback count", studentBatches.length, studentBatches.map(b => ({ id: b.id, name: b.name, days: b.days, time_slot: b.time_slot })));
 
       if (studentBatches.length > 0) {
-        console.log("[Schedule] Fallback success, rendering card with batch", studentBatches[0].name, "days=", studentBatches[0].days, "time=", studentBatches[0].time_slot);
         const firstBatch = studentBatches[0];
         const coaches = window.allCoaches || window.coaches || [];
         const batchCoach = coaches.find(

@@ -108,18 +108,36 @@ Deno.serve(async (req) => {
   }
 
   if (sbUser && !sbError) {
-    const role = String(sbUser.user_metadata?.role || 'authenticated').trim().toLowerCase()
+    const role = String(sbUser.user_metadata?.role || 'authenticated').trim().toLowerCase();
+    let coachId = sbUser.user_metadata?.coach_id || null;
+    // Older accounts created without coach_id metadata: resolve the coach row
+    // by login email so the coach portal can still link to its profile/batches.
+    if (!coachId && role === 'coach') {
+      try {
+        const loginEmail = String(sbUser.email || email || '').trim().toLowerCase();
+        if (loginEmail) {
+          const { data: coachRows } = await supabase
+            .from('coaches')
+            .select('id')
+            .ilike('email', loginEmail)
+            .limit(1);
+          if (coachRows && coachRows.length > 0 && coachRows[0].id) {
+            coachId = String(coachRows[0].id);
+          }
+        }
+      } catch (_) {}
+    }
     return new Response(JSON.stringify({
       success: true,
       role: role,
       user: sbUser.email || cleanUser,
       student_id: sbUser.user_metadata?.student_id || null,
-      coach_id: sbUser.user_metadata?.coach_id || null,
+      coach_id: coachId,
       token: sbJwt
     }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-    })
+    });
   }
 
   // --- Fallback: Check coaches table with default passwords ---

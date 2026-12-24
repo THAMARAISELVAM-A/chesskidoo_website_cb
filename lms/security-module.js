@@ -11,7 +11,6 @@
   'use strict';
   
   function initSecurity() {
-    console.log('ChessKidoo Security Module Active (Server-Side Enforcement)');
   }
 
   // Export empty/stub functions to prevent breaking existing code that calls them

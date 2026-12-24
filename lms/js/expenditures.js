@@ -61,7 +61,6 @@
 
   function toastExp(msg, type = 'info') {
     if (window.toast) window.toast(msg, type);
-    else console.log(`[${type}] ${msg}`);
   }
 
   // ─── Formatters ─────────────────────────────────────────────────

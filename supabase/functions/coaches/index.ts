@@ -87,11 +87,20 @@ async function handleRequest(request: Request): Promise<Response> {
     const name = String(body.name || body.full_name || '').trim();
     if (!name) return jsonResponse({ error: 'Coach name is required' }, 400);
 
+    const str = (v: unknown) => (v === undefined || v === null ? null : String(v).trim() || null);
+    const bioText = body.bio !== undefined ? body.bio : body.additional_details;
+
     const coachRecord: Record<string, unknown> = {
       id: body.id || `coach_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       name,
-      email: body.email || null,
-      phone: body.phone || null,
+      email: str(body.email),
+      phone: str(body.phone),
+      specialization: str(body.specialization),
+      experience: body.experience !== undefined && body.experience !== '' ? Number(body.experience) : null,
+      availability: str(body.availability),
+      bio: str(bioText),
+      address: str(body.address),
+      photo_url: str(body.photo_url),
       salary: body.salary !== undefined ? Number(body.salary) : null,
       hourly_rate: body.hourly_rate !== undefined ? Number(body.hourly_rate) : null,
       payment_status: body.payment_status || 'Pending',
@@ -130,11 +139,19 @@ async function handleRequest(request: Request): Promise<Response> {
 
     if (!id) return jsonResponse({ error: 'Coach ID is required' }, 400);
 
+    const str = (v: unknown) => String(v ?? '').trim() || null;
+    const newName = body.name !== undefined ? body.name : body.full_name;
+    const newBio = body.bio !== undefined ? body.bio : body.additional_details;
     const updates: Record<string, unknown> = {
-      ...(body.name !== undefined ? { name: String(body.name).trim() } : {}),
-      ...(body.full_name !== undefined ? { full_name: String(body.full_name).trim() } : {}),
-      ...(body.email !== undefined ? { email: body.email || null } : {}),
-      ...(body.phone !== undefined ? { phone: body.phone || null } : {}),
+      ...(newName !== undefined ? { name: String(newName).trim() } : {}),
+      ...(body.email !== undefined ? { email: str(body.email) } : {}),
+      ...(body.phone !== undefined ? { phone: str(body.phone) } : {}),
+      ...(body.specialization !== undefined ? { specialization: str(body.specialization) } : {}),
+      ...(body.experience !== undefined ? { experience: body.experience === '' || body.experience === null ? null : Number(body.experience) } : {}),
+      ...(body.availability !== undefined ? { availability: str(body.availability) } : {}),
+      ...(newBio !== undefined ? { bio: str(newBio) } : {}),
+      ...(body.address !== undefined ? { address: str(body.address) } : {}),
+      ...(body.photo_url !== undefined ? { photo_url: str(body.photo_url) } : {}),
       ...(body.salary !== undefined ? { salary: Number(body.salary) } : {}),
       ...(body.hourly_rate !== undefined ? { hourly_rate: Number(body.hourly_rate) } : {}),
       ...(body.payment_status !== undefined ? { payment_status: body.payment_status } : {}),

@@ -102,19 +102,21 @@ window.doLogin = async function () {
     // 1. Auth API - Primary Secure Authentication via Supabase Edge Function
     let edgeSuccess = false;
 
-    // Both the edge function and the client sign-in ultimately hit Supabase
-    // Auth. Start the direct sign-in now so a degraded Auth service costs one
-    // timeout instead of two, and the successful path reuses this session.
-    const supabaseAuthPromise = (window.supabaseClient && window.supabaseClient.auth)
-      ? ckWithTimeout(
-          window.supabaseClient.auth.signInWithPassword({
-            email: user.includes('@') ? user : `${user.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`,
-            password: pass
-          }),
-          CK_AUTH_TIMEOUT_MS,
-          'Supabase auth'
-        ).catch((err) => ({ data: null, error: err || new Error('Supabase auth failed') }))
-      : Promise.resolve({ data: null, error: null });
+    // Direct Supabase Auth is only attempted if the edge portal auth fails.
+    // Calling signInWithPassword eagerly for accounts that authenticate through
+    // portal credentials (students/coaches without a Supabase auth user) made
+    // every login emit a red 400 /auth/v1/token error in the browser console.
+    const directSupabaseSignIn = () =>
+      (window.supabaseClient && window.supabaseClient.auth)
+        ? ckWithTimeout(
+            window.supabaseClient.auth.signInWithPassword({
+              email: user.includes('@') ? user : `${user.toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`,
+              password: pass
+            }),
+            CK_AUTH_TIMEOUT_MS,
+            'Supabase auth'
+          ).catch((err) => ({ data: null, error: err || new Error('Supabase auth failed') }))
+        : Promise.resolve({ data: null, error: null });
 
     try {
       const authRes = await window.apiCall('/api/auth', {
@@ -135,10 +137,6 @@ window.doLogin = async function () {
           window.role = displayRole;
 
           let sbJwt = data.token || null;
-          const { data: sbData } = await supabaseAuthPromise;
-          if (sbData?.session?.access_token) {
-            sbJwt = sbData.session.access_token;
-          }
 
           const authDataStr = JSON.stringify({
             role: displayRole,
@@ -182,7 +180,7 @@ window.doLogin = async function () {
     // 2. Direct Supabase Auth (signInWithPassword)
     if (window.supabaseClient) {
       try {
-        const { data: sbData, error: sbErr } = await supabaseAuthPromise;
+        const { data: sbData, error: sbErr } = await directSupabaseSignIn();
 
         if (ckIsTimeoutError(sbErr)) authBackendDown = true;
 

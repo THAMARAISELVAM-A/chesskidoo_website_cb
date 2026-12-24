@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
     if (method === 'POST') {
       // Create user
       const body = await req.json();
-      const { email, password } = body;
+      const { email, password, coach_id, student_id, name } = body;
       const role = normaliseRole(body.role);
 
       if (!email || !password || !role) {
@@ -133,11 +133,16 @@ Deno.serve(async (req) => {
         return corsResponse({ error: 'Password must be at least 8 characters' }, 400, origin);
       }
 
+      const userMetadata = { role: role };
+      if (coach_id) userMetadata.coach_id = String(coach_id);
+      if (student_id) userMetadata.student_id = String(student_id);
+      if (name) userMetadata.name = String(name);
+
       const { data, error } = await supabase.auth.admin.createUser({
         email: email,
         password: password,
         email_confirm: true,
-        user_metadata: { role: role }
+        user_metadata: userMetadata
       });
 
       if (error) throw error;
@@ -146,7 +151,8 @@ Deno.serve(async (req) => {
       // display it later. The existing password column keeps the SHA-256 hash.
       await supabase.from('credentials').upsert({
         email: email,
-        plaintext_password: password
+        plaintext_password: password,
+        role: role
       }, { onConflict: 'email' });
 
       return corsResponse({ success: true, user: data.user }, 201, origin);

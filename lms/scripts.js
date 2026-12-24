@@ -14283,7 +14283,6 @@
 
       });
 
-      if (names.length) console.log(`[Sync] Warming Lichess cache for ${names.length} linked accounts`);
 
     } catch (e) {
 
@@ -14792,7 +14791,6 @@
 
           try {
 
-            console.log('[Sync] Edge API returned 0 students, querying Supabase directly...');
 
             const sbFallback = (query) => Promise.race([
 
@@ -14892,7 +14890,6 @@
 
             if (cached.students && cached.students.length > 0) {
 
-              console.log('[Sync] Loading students from localStorage cache:', cached.students.length);
 
               allStudents = cached.students;
 
@@ -15198,23 +15195,14 @@
 
         if ($("sync-status")) $("sync-status").classList.add("connected");
 
-        console.log(
-
-          `[Sync] Loaded: ${allStudents.length} students, ${allCoaches.length} coaches, ${allPayments.length} payments`,
-
-        );
 
 
 
-        // Warm the Lichess cache for every linked student (staggered,
-
-        // once per session). A cache-miss GET makes the edge function sync
-
-        // that player in the background, so newly linked accounts appear
-
-        // by their next view without any manual step.
-
-        warmLichessCache();
+        // NOTE: the old warm-up fetched https://lichess.org/api/user/<name>
+        // directly from the browser, which spammed the console with 404s for
+        // typo/nonexistent student usernames on every login. Student profiles
+        // already lazy-load/cache via the portal API when viewed, so no
+        // eager external warm-up is needed here.
 
         // Pull durable incentive records (coach_incentives table) into the
         // local payroll cache so Add Salary / Add Incentive reporting stays
@@ -15283,7 +15271,6 @@
 
             if (window.autoDetectBillingMonth) window.autoDetectBillingMonth();
 
-            console.log("[Sync] Rendering active page for role:", role);
 
             const active = document.querySelector(".page.active")?.id;
 
@@ -15822,7 +15809,6 @@ let homeworkLoadPromise = null;
 
       window.supabaseClient = supabaseClient;
 
-      console.log('[Realtime] "Instant Synchronicity" Active.');
 
 
 
@@ -15854,7 +15840,6 @@ let homeworkLoadPromise = null;
 
           () => {
 
-            console.log("[Realtime] Payment detected. Syncing...");
 
             debouncedRefresh();
 
@@ -15870,7 +15855,6 @@ let homeworkLoadPromise = null;
 
           () => {
 
-            console.log("[Realtime] Student update detected. Syncing...");
 
             debouncedRefresh();
 
@@ -19634,7 +19618,6 @@ setTimeout(function () {
 
 
 
-      console.debug("[renderStudents] allStudents count:", (allStudents || []).length, "role:", role);
 
 
 
@@ -19766,7 +19749,6 @@ setTimeout(function () {
 
 
 
-      console.debug("[renderStudents] After base filter:", studs.length);
 
 
 
@@ -20047,7 +20029,6 @@ setTimeout(function () {
 
 
 
-      console.debug("[renderStudents] Final studs count before render:", studs.length);
 
 
 
@@ -20664,13 +20645,11 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
   window.changeStudentPage = function (delta) {
 
-    console.debug("[Pagination] changeStudentPage called with delta:", delta, "currentPage:", studentCurrentPage, "filteredCount:", studentFilteredCount, "pageSize:", studentPageSize);
 
     const totalPages = Math.ceil(studentFilteredCount / studentPageSize) || 1;
 
     const newPage = Math.max(1, Math.min(totalPages, studentCurrentPage + delta));
 
-    console.debug("[Pagination] newPage:", newPage, "totalPages:", totalPages);
 
     studentRequestedPage = newPage;
 
@@ -20696,7 +20675,6 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
     const totalPages = Math.ceil(studentFilteredCount / studentPageSize) || 1;
 
-    console.debug("[Pagination] updateStudentPaginationUI:", "currentPage:", studentCurrentPage, "totalPages:", totalPages, "filteredCount:", studentFilteredCount, "pageSize:", studentPageSize);
 
     const pageInfo = $("stud-page-info");
 
@@ -21447,7 +21425,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
       $("e-payment-status").value = getStudentPaymentStatus(s);
 
-    $("e-join").value = getStudentDate(s);
+        if ($("e-join")) $("e-join").value = getStudentDate(s);
 
     $("e-batch-type").value = getStudentBatchType(s);
 
@@ -21652,7 +21630,7 @@ const status = getStudentPaymentStatus(s, targetMonth, targetYear);
 
          $("e-payment-status")?.value || s.payment_status || "Pending",
 
-       enrollment_date: $("e-join")?.value?.trim() || null,
+       enrollment_date: $("e-join")?.value?.trim() || s.enrollment_date || null,
 
        due_date: $("e-due-date")?.value?.trim() || null,
 
@@ -23698,7 +23676,6 @@ due_date: (function () {
 
   function buildCoachBatches(coachId) {
 
-    console.log("[CoachSchedule] buildCoachBatches coachId=", coachId, "allBatchesLen=", (window.allBatches || []).length, "allStudentsLen=", (window.allStudents || []).length);
 
     if (!window.allBatches) return [];
 
@@ -23712,7 +23689,6 @@ due_date: (function () {
 
     );
 
-    console.log("[CoachSchedule] filtered batches count=", batches.length, batches.map(b => ({ id: b.id, name: b.name, coach_id: b.coach_id, days: b.days, time_slot: b.time_slot, student_ids: b.student_ids })));
 
 
 
@@ -24724,7 +24700,6 @@ due_date: (function () {
 
     const monthInput = document.getElementById('coach-schedule-month');
 
-    console.log("[CoachSchedule] setCoachScheduleView view=", view, "monthInput=", !!monthInput, "monthInput.value=", monthInput?.value);
 
     if (view === 'weekly') {
 
@@ -24756,7 +24731,6 @@ due_date: (function () {
 
     window.coachScheduleView = view;
 
-    console.log("[CoachSchedule] renderCoachSchedule view=", view, "coachId=", (window.currentCoachId || window.userId), "allBatches=", (window.allBatches || []).length);
 
 
 
@@ -24798,7 +24772,6 @@ due_date: (function () {
 
     const batches = buildCoachBatches(coachId);
 
-    console.log("[CoachSchedule] buildCoachBatches count=", batches.length, batches.map(b => b.name));
 
     if (!batches.length) {
 
@@ -25050,7 +25023,6 @@ due_date: (function () {
 
   function renderMonthlyScheduleTable(container, batches, coachId, coachName, monthInput) {
 
-    console.log("[CoachSchedule] renderMonthlyScheduleTable batches=", batches.length, batches.map(b => ({ name: b.name, schedule: b.schedule })));
 
     let year, month;
 
@@ -25436,7 +25408,7 @@ due_date: (function () {
               await apiCall("/api/access_control", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: coachEmail, password: "coach123", role: "coach" }),
+                body: JSON.stringify({ email: coachEmail, password: "coach123", role: "coach", coach_id: id, name }),
               });
             } catch (accessErr) {}
           }
@@ -25500,19 +25472,24 @@ due_date: (function () {
 
           toast("Coach added successfully!", "success");
 
-          // Auto-create login access
+          // Auto-create login access (link the auth user to this coach row so
+          // the coach portal resolves currentCoachId and its batches)
           if (coachEmail) {
             const defaultPassword = "coach123";
+            const newCoachId = finalCoach && finalCoach.id ? String(finalCoach.id) : "";
             try {
-              await apiCall("/api/access_control", {
+              const accessRes = await apiCall("/api/access_control", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: coachEmail, password: defaultPassword, role: "coach" }),
+                body: JSON.stringify({ email: coachEmail, password: defaultPassword, role: "coach", coach_id: newCoachId, name }),
               });
-              if (window.supabaseClient) {
-                await window.supabaseClient.from("credentials").upsert({ email: coachEmail, password: defaultPassword, role: "coach" });
+              if (accessRes && accessRes.ok) {
+                toast(`Coach login access ready! Email: ${coachEmail} | Password: ${defaultPassword}`, "info");
+              } else {
+                let accessErrMsg = "";
+                try { const ej = await accessRes.json(); accessErrMsg = ej && ej.error ? String(ej.error) : ""; } catch (_) {}
+                toast("Coach saved, but login access was not created" + (accessErrMsg ? ": " + accessErrMsg : ""), "warning");
               }
-              toast(`Coach login access ready! Email: ${coachEmail} | Password: ${defaultPassword}`, "info");
             } catch (accessErr) {
               console.warn("Access creation note:", accessErr);
             }
@@ -27427,9 +27404,9 @@ due_date: (function () {
 
         toast("Batch saved successfully", "success");
 
-        closeModal("edit-batch-modal");
-
         await loadAllData(true);
+
+        closeModal("edit-batch-modal");
 
         if (window.renderBatchesGrid) window.renderBatchesGrid();
 
@@ -27489,9 +27466,9 @@ due_date: (function () {
 
             toast("Batch saved successfully", "success");
 
-            closeModal("edit-batch-modal");
-
             await loadAllData(true);
+
+            closeModal("edit-batch-modal");
 
             if (window.renderBatchesGrid) window.renderBatchesGrid();
 
@@ -27918,7 +27895,6 @@ due_date: (function () {
 
     if (s) {
 
-      console.log("Student selected for award:", s.full_name);
 
     }
 
@@ -35312,7 +35288,6 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
     const contentEl = $("child-content");
 
-    console.log("[renderChild] called currentStudent=", !!currentStudent, "window.currentStudent=", !!window.currentStudent, "allStudentsLen=", (allStudents || []).length, "allBatchesLen=", (window.allBatches || []).length);
 
     if (!currentStudent) {
 
@@ -35642,7 +35617,6 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
 
     if (typeof window.renderChildSchedule === "function") {
 
-      console.log("[renderChild] calling renderChildSchedule s=", s?.id, s?.name, "coachName=", coachName);
 
       window.renderChildSchedule(s, coachName);
 
@@ -35755,6 +35729,14 @@ const coach = allCoaches.find((c) => String(c.id) === String(s.coach_id));
       if (!activeTab) {
 
         setChildTab("overview");
+
+      } else if (activeTab.id === "child-tab-attendance" && window.renderChildAttendanceAndHomework) {
+
+        // The user opened Attendance & Homework before student data finished
+        // loading; refresh it now so the homework list doesn't stay on its
+        // loading placeholder.
+
+        window.renderChildAttendanceAndHomework();
 
       }
 

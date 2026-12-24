@@ -42,7 +42,6 @@
 
   function toast (msg, type = 'info') {
     if (window.toast) window.toast(msg, type);
-    else console.log('[Automation]', type.toUpperCase(), msg);
   }
 
   function cleanText (t) {
@@ -407,5 +406,4 @@ const dueCfg = window.getStudentDueConfig(s, coach ? (coach.name || '') : '', ta
     } catch (_) {}
   }
 
-  console.log('[ChessKidoo Automation v3.0] Active.');
 })();

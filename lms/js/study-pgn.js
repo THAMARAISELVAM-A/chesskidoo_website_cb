@@ -3472,9 +3472,7 @@
 
   // ── Import PGN Modal Open / Close ──
   window.openImportPgnModal = function () {
-    console.log('[StudyPGN] openImportPgnModal called');
     const modal = document.getElementById('import-pgn-modal');
-    console.log('[StudyPGN] modal element:', modal);
     if (!modal) {
       if (window.toast) window.toast('Import modal not found. Please refresh the page.', 'warning');
       return;
@@ -3487,7 +3485,6 @@
     if (window.switchImportPgnSubTab && searchTabBtn) {
       try { window.switchImportPgnSubTab('search', searchTabBtn); } catch (e) { console.warn('[StudyPGN] switchImportPgnSubTab error:', e); }
     }
-    console.log('[StudyPGN] modal opened, display:', modal.style.display);
   };
 
   window.closeImportPgnModal = function () {

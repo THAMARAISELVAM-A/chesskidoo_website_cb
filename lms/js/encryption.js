@@ -161,7 +161,6 @@ async function encryptPaymentData(payment) {
 async function initEncryption() {
   try {
     await getEncryptionKey()
-    console.log('[Encryption] Module initialized')
   } catch (error) {
     console.warn('[Encryption] Initialization failed:', error)
   }

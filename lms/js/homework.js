@@ -782,21 +782,24 @@ let homeworkSubmissionCache = [];
       }
     }
 
-    // ROUTE 2: DOCUMENTS & FILES -> Route to Supabase Storage bucket 'homework_attachments' or 'documents'
+    // ROUTE 2: DOCUMENTS & FILES -> Route to Supabase Storage.
+    // Use the existing public `documents` bucket first (it has anon write
+    // policies); `homework_attachments` bucket was never provisioned live and
+    // trying it first produced a failed 400 request in the console.
     try {
       if (window.supabaseClient && window.supabaseClient.storage) {
         const ext = (file.name.split('.').pop() || 'bin').toLowerCase();
         const filePath = `hw_${Date.now()}_${Math.random().toString(36).substr(2, 6)}.${ext}`;
+        let bucketName = 'documents';
         let uploadRes = await window.supabaseClient.storage
-          .from('homework_attachments')
+          .from(bucketName)
           .upload(filePath, file, { cacheControl: '3600', upsert: true });
 
-        let bucketName = 'homework_attachments';
         if (uploadRes && uploadRes.error) {
+          bucketName = 'homework_attachments';
           uploadRes = await window.supabaseClient.storage
-            .from('documents')
+            .from(bucketName)
             .upload(filePath, file, { cacheControl: '3600', upsert: true });
-          bucketName = 'documents';
         }
 
         if (uploadRes && !uploadRes.error && uploadRes.data) {
@@ -1032,12 +1035,11 @@ let homeworkSubmissionCache = [];
         : 'All Active Students';
     if (!quiet && window.toast) window.toast(`✅ Homework "${title}" assigned successfully to ${targetLabel}! Student has been notified. 📚`, 'success');
     
-    // In-app notification to student
-    try {
-      if (window.sendMsg && targetType === 'student' && studentId) {
-        window.sendMsg(String(studentId), `📚 New Homework: ${title}`, `Your coach has assigned new homework: "${title}". Due date: ${dueDate || 'Flexible'}. Open Homework tab to review and submit.`);
-      }
-    } catch (_) {}
+    // NOTE: in-app notifications are intentionally not sent from homework
+    // save/submit yet. The legacy sendMsg(recipient, subject, body) call used
+    // the wrong signature (sendMsg reads the contact modal input and shows an
+    // error toast when empty), which surfaced a false error after successful
+    // submissions.
 
     if (!quiet) window.closeModals && window.closeModals();
 
@@ -1555,14 +1557,6 @@ let homeworkSubmissionCache = [];
 
     if (submitted) {
       if (window.toast) window.toast('🎉 Homework submitted successfully! Your coach has been notified. 🏆', 'success');
-      
-      // In-app notification to coach
-      try {
-        const coachId = assignment.coach_id || assignment.created_by;
-        if (coachId && window.sendMsg) {
-          window.sendMsg(String(coachId), `📝 Homework Submitted by ${subPayload.student_name || 'Student'}`, `Student ${subPayload.student_name || 'Student'} has submitted homework for "${assignment.title}".`);
-        }
-      } catch (_) {}
 
       if ($(`homework-submission-files-${assignment.id}`)) $(`homework-submission-files-${assignment.id}`).value = '';
       if ($(`homework-submission-text-${assignment.id}`)) $(`homework-submission-text-${assignment.id}`).value = '';

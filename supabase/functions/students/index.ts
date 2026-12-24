@@ -594,13 +594,17 @@ const transformed = (students || []).map(transformStudent)
       if (rawBody.address !== undefined) updateData.address = sanitizeString(rawBody.address, 500);
       if (rawBody.enrollment_date !== undefined || rawBody.join_date !== undefined) {
         const newEnroll = sanitizeString(rawBody.enrollment_date || rawBody.join_date, 10);
-        if (newEnroll && !isValidDateStr(newEnroll)) {
-          return new Response(JSON.stringify({ error: 'Invalid enrollment date (expected YYYY-MM-DD)' }), {
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-          })
+        // An empty value means "leave unchanged" — never wipe an existing
+        // enrollment date when a client omits the field value.
+        if (newEnroll) {
+          if (!isValidDateStr(newEnroll)) {
+            return new Response(JSON.stringify({ error: 'Invalid enrollment date (expected YYYY-MM-DD)' }), {
+              status: 400,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            })
+          }
+          updateData.enrollment_date = newEnroll;
         }
-        updateData.enrollment_date = newEnroll;
       }
       if (rawBody.status !== undefined) {
         const newStatus = validateStatus(rawBody.status);

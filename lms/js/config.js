@@ -31,7 +31,6 @@ function initSupabase() {
       window.SUPABASE_URL,
       window.SUPABASE_ANON_KEY
     );
-    console.log('Supabase initialized');
     return window.supabaseClient;
   }
   return null;
