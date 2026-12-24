@@ -87,16 +87,14 @@ async function handleRequest(request: Request): Promise<Response> {
     const name = String(body.name || body.full_name || '').trim();
     if (!name) return jsonResponse({ error: 'Coach name is required' }, 400);
 
-    const coachRecord = {
+    const coachRecord: Record<string, unknown> = {
       id: body.id || `coach_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       name,
-      full_name: body.full_name || name,
       email: body.email || null,
       phone: body.phone || null,
       salary: body.salary !== undefined ? Number(body.salary) : null,
       hourly_rate: body.hourly_rate !== undefined ? Number(body.hourly_rate) : null,
       payment_status: body.payment_status || 'Pending',
-      coach_id: body.coach_id || null,
       status: body.status || 'active',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
@@ -114,12 +112,11 @@ async function handleRequest(request: Request): Promise<Response> {
         coachesCache.unshift(rec);
         return jsonResponse({ data: rec, success: true }, 201);
       }
+      const errBody = sbRes ? await sbRes.json().catch(() => ({})) : {};
+      return jsonResponse({ error: errBody.error || `Supabase insert failed (status ${sbRes?.status})`, detail: errBody, success: false }, sbRes?.status || 500);
     } catch (e) {
-      console.warn('[Coaches API] Supabase insert note:', (e as Error).message);
+      return jsonResponse({ error: (e as Error).message, success: false }, 500);
     }
-
-    coachesCache.unshift(coachRecord);
-    return jsonResponse({ data: coachRecord, success: true }, 201);
   }
 
   // --- PUT / PATCH ---
