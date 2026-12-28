@@ -14200,9 +14200,19 @@
 
     }
 
-    const name = getStudentName(s);
+    const name = getStudentName(s) || "Student";
 
-    return generateAvatarURL(name || "Student", 80, "dca33e", "000000");
+    if (typeof generateAvatarURL === "function") {
+
+      return generateAvatarURL(name, 80, "dca33e", "000000");
+
+    }
+
+    // avatar-utils.js is deferred and may not have executed yet during the
+
+    // early portal paint; return a harmless inline placeholder for now.
+
+    return "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Crect width='80' height='80' fill='%23dca33e'/%3E%3C/svg%3E";
 
   }
 
@@ -17196,6 +17206,24 @@ setTimeout(function () {
       const paintChild = (student) => {
 
         if (!student) return;
+
+        // setPage("child") may already have painted the portal (when the
+
+        // auth path supplied window.currentStudent before finishLogin ran).
+
+        const contentEl = document.getElementById("child-content");
+
+        const alreadyPainted =
+
+          contentEl &&
+
+          contentEl.style.display === "block" &&
+
+          currentStudent &&
+
+          String(currentStudent.id) === String(student.id);
+
+        if (alreadyPainted) return;
 
         setCurrentStudent(student);
 
