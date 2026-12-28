@@ -883,17 +883,22 @@ let homeworkSubmissionCache = [];
     }
 
     let attachmentUrls = [];
-    if (options.files && options.files.length > 0) {
-      if (options.files[0] instanceof File) {
-        try {
-          const uploadPromises = Array.from(options.files).map((f) => uploadHomeworkFile(f));
-          const uploaded = await Promise.all(uploadPromises);
-          attachmentUrls = uploaded.filter((url) => url !== null);
-        } catch (e) {
-          console.warn('[Homework] File upload warning:', e);
+    if (Array.isArray(options.files)) {
+      // Caller (e.g. Quick Class Session) explicitly supplied the file list.
+      // An empty list means "no attachment", so don't fall back to any stale
+      // selection left in the standalone Homework modal's file input.
+      if (options.files.length > 0) {
+        if (options.files[0] instanceof File) {
+          try {
+            const uploadPromises = Array.from(options.files).map((f) => uploadHomeworkFile(f));
+            const uploaded = await Promise.all(uploadPromises);
+            attachmentUrls = uploaded.filter((url) => url !== null);
+          } catch (e) {
+            console.warn('[Homework] File upload warning:', e);
+          }
+        } else {
+          attachmentUrls = options.files;
         }
-      } else {
-        attachmentUrls = options.files;
       }
     } else if (fileInput && fileInput.files && fileInput.files.length > 0) {
       try {

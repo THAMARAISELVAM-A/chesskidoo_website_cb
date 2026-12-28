@@ -6562,7 +6562,7 @@
 
           targetType: "batch",
 
-          requireFiles: true,
+          requireFiles: false,
 
           presentStudentIds: presentStudentIds,
 
@@ -6670,7 +6670,11 @@
 
         files: fileInput && fileInput.files ? Array.from(fileInput.files) : [],
 
-        requireFiles: true,
+        // Class material / files are optional in Quick Class Session; never
+
+        // block attendance + homework when no attachment was selected.
+
+        requireFiles: false,
 
         suppressUi: true,
 
@@ -6680,11 +6684,15 @@
 
     ];
 
-    const failedCount = homeworkResults.filter((r) => !r || r.success !== true).length;
+    const failedResults = homeworkResults.filter((r) => !r || r.success !== true);
+
+    const failedCount = failedResults.length;
 
     if (failedCount > 0) {
 
-      return toast(`Homework could not be saved for ${failedCount} student(s). Attendance was not submitted.`, "error");
+      const detail = failedResults[0] && failedResults[0].error ? ` (${failedResults[0].error})` : "";
+
+      return toast(`Homework could not be saved for ${failedCount} student(s). Attendance was not submitted.${detail}`, "error");
 
     }
 
