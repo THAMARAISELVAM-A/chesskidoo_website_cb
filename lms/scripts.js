@@ -4045,7 +4045,25 @@
 
       if (typeof Chart === "undefined") {
 
-        console.warn("[Analytics] Chart.js library is not available.");
+        // Early portal paint can run before deferred Chart.js executes. Wait
+
+        // for DOMContentLoaded, then re-render so charts draw without a
+
+        // misleading console warning.
+
+        if (document.readyState === "loading") {
+
+          document.addEventListener("DOMContentLoaded", () => {
+
+            if (typeof renderChild === "function" && (currentStudent || window.currentStudent)) renderChild();
+
+          }, { once: true });
+
+        } else {
+
+          console.warn("[Analytics] Chart.js library is not available.");
+
+        }
 
         return;
 
