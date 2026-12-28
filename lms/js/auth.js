@@ -374,10 +374,10 @@ window.doLogin = async function () {
 
       if (authRes && authRes.status > 0 && authRes.status < 500) {
         edgeDefinitive = true;
-      }
-      if (authRes && authRes.status >= 500) {
-        // Edge already tried GoTrue and reported it unavailable; don't add a
-        // second slow GoTrue round-trip from the browser.
+      } else {
+        // status 0 means the client request timed out / network failed; 5xx
+        // means the edge function already tried GoTrue and found it
+        // unavailable. In both cases don't add a second slow GoTrue call.
         authBackendDown = true;
       }
       if (authRes && authRes.ok) {
