@@ -101,6 +101,11 @@ window.doLogin = async function () {
   try {
     // 1. Auth API - Primary Secure Authentication via Supabase Edge Function
     let edgeSuccess = false;
+    // Set when the edge function answered definitively (e.g. 401 bad
+    // credentials). The edge function already tried Supabase Auth itself, so
+    // retrying signInWithPassword here only duplicated failed GoTrue calls and
+    // filled the console with red 400/504 errors.
+    let edgeDefinitive = false;
 
     // Direct Supabase Auth is only attempted if the edge portal auth fails.
     // Calling signInWithPassword eagerly for accounts that authenticate through
@@ -126,6 +131,9 @@ window.doLogin = async function () {
         timeoutMs: CK_AUTH_TIMEOUT_MS
       });
 
+      if (authRes && authRes.status > 0 && authRes.status < 500) {
+        edgeDefinitive = true;
+      }
       if (authRes && authRes.ok) {
         const data = await authRes.json().catch(() => ({}));
         if (data.success) {
@@ -177,8 +185,9 @@ window.doLogin = async function () {
       console.warn('[Auth] Edge Auth call failed, falling back to direct auth pipeline:', edgeErr);
     }
 
-    // 2. Direct Supabase Auth (signInWithPassword)
-    if (window.supabaseClient) {
+    // 2. Direct Supabase Auth (signInWithPassword) - only when the edge auth
+    // endpoint could not give a definitive answer (timeout / 5xx).
+    if (window.supabaseClient && !edgeDefinitive) {
       try {
         const { data: sbData, error: sbErr } = await directSupabaseSignIn();
 
