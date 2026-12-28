@@ -17063,7 +17063,7 @@ setTimeout(function () {
 
       $("top-profile-name").textContent = displayName.split(" ")[0] || "User";
 
-    if ($("top-profile-av"))
+    if ($("top-profile-av") && typeof generateAvatarURL === "function")
 
       $("top-profile-av").src = generateAvatarURL(
 

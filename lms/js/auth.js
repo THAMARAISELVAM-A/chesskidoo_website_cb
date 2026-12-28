@@ -166,7 +166,15 @@ window.doLogin = async function () {
 
           window.currentCoachId = data.coach_id || null;
           window.userId = data.coach_id || null;
-          window.finishLogin(data.user || user, displayRole, data.student_id);
+          window.studentId = data.student_id || null;
+          // A cosmetic UI error after a successful auth response must never be
+          // mistaken for an auth failure (which would replay the login via the
+          // direct Supabase fallback and surface a misleading error).
+          try {
+            window.finishLogin(data.user || user, displayRole, data.student_id);
+          } catch (finishErr) {
+            console.warn('[Auth] Post-login UI warning:', finishErr);
+          }
           window.toast(`Welcome back, ${displayRole}!`, 'success');
 
           if (window.logAudit) {
