@@ -221,26 +221,25 @@ window.doLogin = async function () {
   };
 
   // Resolve the lookup rows fast when prefetched/cached; otherwise race them
-  // against the edge auth request and use whichever answers first.
-  const ckGetRowsOrEdge = async (table, limit, maxWaitMs) => {
+  // against the edge auth request and use whichever answers first. Whichever
+  // loses the race is still used afterwards if the fast path finds no match.
+  const ckGetRowsOrEdge = async (table, limit) => {
     if (ckHasPortalRows(table)) {
       return { rows: await ckFetchPortalRows(table, limit) };
     }
     const rowsPromise = ckFetchPortalRows(table, limit);
     const edgePromise = getEdgeAuthPromise();
     edgePromise.catch(() => {});
-    const result = await Promise.race([
+    return await Promise.race([
       rowsPromise.then((rows) => ({ rows })),
       edgePromise.then(() => ({ edge: true }), () => ({ edge: true })),
-      new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), maxWaitMs)),
     ]);
-    return result || {};
   };
 
   // Fast-path portal coaches with a default portal password.
   if (CK_COACH_DEFAULT_PASSWORDS.includes(pass)) {
     try {
-      const race = await ckGetRowsOrEdge('coaches', 100, 1200);
+      const race = await ckGetRowsOrEdge('coaches', 100);
       const coaches = race.rows;
       if (Array.isArray(coaches)) {
       const matchedCoach = coaches.find((c) => ckMatchCoachRow(c, fastUser)) || null;
@@ -291,7 +290,7 @@ window.doLogin = async function () {
   // Fast-path portal students with a default portal password.
   if (CK_STUDENT_DEFAULT_PASSWORDS.includes(pass)) {
     try {
-      const race = await ckGetRowsOrEdge('students', 500, 1200);
+      const race = await ckGetRowsOrEdge('students', 500);
       const students = race.rows;
       const inputEmail = user.toLowerCase().trim();
       const emailPrefix = inputEmail.includes('@') ? inputEmail.split('@')[0].replace(/[^a-z0-9]/g, '') : inputEmail.replace(/[^a-z0-9]/g, '');
@@ -376,6 +375,11 @@ window.doLogin = async function () {
       if (authRes && authRes.status > 0 && authRes.status < 500) {
         edgeDefinitive = true;
       }
+      if (authRes && authRes.status >= 500) {
+        // Edge already tried GoTrue and reported it unavailable; don't add a
+        // second slow GoTrue round-trip from the browser.
+        authBackendDown = true;
+      }
       if (authRes && authRes.ok) {
         const data = await authRes.json().catch(() => ({}));
         if (data.success) {
@@ -442,8 +446,10 @@ window.doLogin = async function () {
     }
 
     // 2. Direct Supabase Auth (signInWithPassword) - only when the edge auth
-    // endpoint could not give a definitive answer (timeout / 5xx).
-    if (window.supabaseClient && !edgeDefinitive) {
+    // endpoint could not give a definitive answer (network failure without a
+    // definitive 4xx/5xx), never after an edge timeout/5xx where GoTrue is
+    // already known to be slow or unavailable.
+    if (window.supabaseClient && !edgeDefinitive && !authBackendDown) {
       try {
         const { data: sbData, error: sbErr } = await directSupabaseSignIn();
 
