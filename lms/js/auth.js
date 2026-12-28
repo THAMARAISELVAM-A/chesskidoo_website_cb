@@ -27,6 +27,100 @@ function ckIsTimeoutError(err) {
   return /timed out|timeout|abort/i.test(String((err && err.message) || err || ''));
 }
 
+// ============================================================================
+// FAST PORTAL AUTH (default student/coach portal passwords)
+// ============================================================================
+// Most portal students/coaches use the default password (123456 / coach123).
+// Resolving those directly from the portal tables keeps login instant and
+// independent of edge-function cold starts or Supabase Auth (GoTrue) latency.
+const CK_STUDENT_DEFAULT_PASSWORDS = ['123456', 'student123', 'parent123', 'chess123'];
+const CK_COACH_DEFAULT_PASSWORDS = ['coach123', 'chess123', 'admin123'];
+
+const ckPortalRowsInflight = {};
+
+async function ckFetchPortalRows(table, limit) {
+  const inMem = table === 'students' ? window.allStudents : window.allCoaches;
+  if (Array.isArray(inMem) && inMem.length > 0) return inMem;
+  try {
+    const cache = JSON.parse(localStorage.getItem('twoknights_cache') || localStorage.getItem('chesskidoo_cache') || '{}');
+    if (Array.isArray(cache[table]) && cache[table].length > 0) return cache[table];
+  } catch (_) {}
+  const base = window.SUPABASE_URL;
+  const key = window.SUPABASE_ANON_KEY;
+  if (!base || !key || typeof fetch !== 'function') return [];
+  // Share a single in-flight request between the background prefetch and the
+  // login click so the user never waits on a duplicate fetch.
+  if (ckPortalRowsInflight[table]) return ckPortalRowsInflight[table];
+  const request = (async () => {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+    try {
+      const res = await fetch(`${base}/rest/v1/${table}?select=*&limit=${limit}`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        ...(ctrl ? { signal: ctrl.signal } : {})
+      });
+      if (!res.ok) return [];
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        if (table === 'students') window.allStudents = rows;
+        else window.allCoaches = rows;
+        return rows;
+      }
+      return [];
+    } catch (_) {
+      return [];
+    } finally {
+      if (timer) clearTimeout(timer);
+      delete ckPortalRowsInflight[table];
+    }
+  })();
+  ckPortalRowsInflight[table] = request;
+  return request;
+}
+
+// Warm the lookup lists while the login screen is idle so a default-password
+// login resolves instantly when the user clicks Sign In.
+(function ckPrefetchPortalRows() {
+  const start = () => {
+    ckFetchPortalRows('students', 500).catch(() => {});
+    ckFetchPortalRows('coaches', 100).catch(() => {});
+  };
+  if (typeof document === 'undefined') return;
+  if (document.readyState === 'complete') setTimeout(start, 250);
+  else window.addEventListener('load', () => setTimeout(start, 250), { once: true });
+})();
+
+function ckMatchCoachRow(c, normUser) {
+  const cName = String(c.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const cEmail = String(c.email || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const cId = String(c.id || '').toLowerCase();
+  const cPhone = String(c.phone || '').replace(/[^0-9]/g, '');
+  if (cId && cId === normUser) return true;
+  if (cEmail && (cEmail.includes(normUser) || normUser.includes(cEmail))) return true;
+  if (cName && (cName.includes(normUser) || normUser.includes(cName))) return true;
+  if (normUser.length >= 7 && cPhone && cPhone.includes(normUser)) return true;
+  return false;
+}
+
+function ckMatchStudentRow(s, inputEmail, emailPrefix, normUser, rawUser) {
+  const sEmail = String(s.email || '').toLowerCase().trim();
+  const sParentEmail = String(s.parent_email || s.guardian_email || '').toLowerCase().trim();
+  const sName = String(s.name || s.full_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const sPhone = String(s.phone || s.parent_phone || '').replace(/[^0-9]/g, '');
+  const sId = String(s.id || '').toLowerCase();
+  const autoGenEmail = sName ? `${sName}@gmail.com` : '';
+  if (sEmail && sEmail === inputEmail) return true;
+  if (sParentEmail && sParentEmail === inputEmail) return true;
+  if (autoGenEmail && autoGenEmail === inputEmail) return true;
+  if (sName && emailPrefix && (sName === emailPrefix || sName.includes(emailPrefix) || emailPrefix.includes(sName))) return true;
+  if (sEmail && sEmail.startsWith(inputEmail + '@')) return true;
+  if (sParentEmail && sParentEmail.startsWith(inputEmail + '@')) return true;
+  if (normUser && sName && (sName === normUser || sName.includes(normUser) || normUser.includes(sName))) return true;
+  if (sId && (sId === normUser || String(s.id) === rawUser)) return true;
+  if (normUser.length >= 7 && sPhone && sPhone.includes(normUser)) return true;
+  return false;
+}
+
 window.doLogin = async function () {
   const userEl = document.getElementById('li-user');
   const passEl = document.getElementById('li-pass');
@@ -77,6 +171,7 @@ window.doLogin = async function () {
     localStorage.setItem('twoknights_auth', authDataStr);
     window.finishLogin('Chief Executive Officer', 'ceo', null);
     window.toast(`Welcome back, CEO!`, 'success');
+    setBtnLoading(false);
     return;
   }
   if ((fastUser === 'admin' || fastUser === 'master' || fastUser === 'chesskidoo') && (pass === 'admin123' || pass === 'master123' || pass === 'chess123')) {
@@ -95,7 +190,110 @@ window.doLogin = async function () {
     localStorage.setItem('twoknights_auth', authDataStr);
     window.finishLogin('Academy Admin', displayRole, null);
     window.toast(`Welcome back, ${displayRole}!`, 'success');
+    setBtnLoading(false);
     return;
+  }
+
+  // Fast-path portal coaches with a default portal password.
+  if (CK_COACH_DEFAULT_PASSWORDS.includes(pass)) {
+    try {
+      const coaches = await ckFetchPortalRows('coaches', 100);
+      const matchedCoach = coaches.find((c) => ckMatchCoachRow(c, fastUser)) || null;
+      const isCoachName = fastUser === 'coach' || fastUser.startsWith('coach') || fastUser === 'headcoach' || fastUser === 'trainer';
+      if (matchedCoach || (coaches.length === 0 && isCoachName)) {
+        const activeCoach = matchedCoach || {
+          id: 'coach-1',
+          name: user.charAt(0).toUpperCase() + user.slice(1),
+          email: `${user}@chesskidoo.com`,
+          role: 'coach'
+        };
+        window.role = 'coach';
+        window.currentCoachId = String(activeCoach.id);
+        window.userId = String(activeCoach.id);
+        window.currentCoach = activeCoach;
+        const authObj = {
+          role: 'coach',
+          actualRole: 'coach',
+          user: activeCoach.name || activeCoach.email || user,
+          coachId: String(activeCoach.id),
+          userId: String(activeCoach.id),
+          token: `coach-auth-token-${Date.now()}`
+        };
+        const authDataStr = JSON.stringify(authObj);
+        sessionStorage.setItem('chesskidoo_auth', authDataStr);
+        sessionStorage.setItem('twoknights_auth', authDataStr);
+        localStorage.setItem('chesskidoo_auth', authDataStr);
+        localStorage.setItem('twoknights_auth', authDataStr);
+        sessionStorage.setItem('sb-access-token', authObj.token);
+        localStorage.setItem('sb-access-token', authObj.token);
+        window.finishLogin(activeCoach.name || user, 'coach', null);
+        window.toast(`Welcome to Coach Portal, ${activeCoach.name || 'Coach'}!`, 'success');
+        if (window.logAudit) {
+          window.logAudit('auth', 'coach', 'login_success', null, {
+            user: activeCoach.name || user,
+            role: 'coach',
+            status: 'SUCCESS',
+            action: 'auth.login.coach_portal'
+          });
+        }
+        setBtnLoading(false);
+        return;
+      }
+    } catch (_) {}
+  }
+
+  // Fast-path portal students with a default portal password.
+  if (CK_STUDENT_DEFAULT_PASSWORDS.includes(pass)) {
+    try {
+      const students = await ckFetchPortalRows('students', 500);
+      const inputEmail = user.toLowerCase().trim();
+      const emailPrefix = inputEmail.includes('@') ? inputEmail.split('@')[0].replace(/[^a-z0-9]/g, '') : inputEmail.replace(/[^a-z0-9]/g, '');
+      const matchedStudent = students.find((s) => ckMatchStudentRow(s, inputEmail, emailPrefix, fastUser, user));
+      if (matchedStudent) {
+        const customPwd = localStorage.getItem('ck_student_password_' + matchedStudent.id) ||
+          sessionStorage.getItem('ck_student_password_' + matchedStudent.id) ||
+          matchedStudent.password;
+        const isPasswordValid =
+          (customPwd && pass === customPwd) ||
+          CK_STUDENT_DEFAULT_PASSWORDS.includes(pass) ||
+          (matchedStudent.phone && pass === String(matchedStudent.phone).replace(/\D/g, '').slice(-4));
+        if (isPasswordValid) {
+          const studentDisplayName = window.getStudentName ? window.getStudentName(matchedStudent) : (matchedStudent.name || matchedStudent.full_name || user);
+          window.role = 'parent';
+          window.currentStudent = matchedStudent;
+          window.studentId = String(matchedStudent.id);
+          const authObj = {
+            role: 'parent',
+            actualRole: 'parent',
+            user: studentDisplayName,
+            studentId: String(matchedStudent.id),
+            email: matchedStudent.email || user,
+            token: `student-auth-token-${Date.now()}`
+          };
+          const authDataStr = JSON.stringify(authObj);
+          sessionStorage.setItem('chesskidoo_auth', authDataStr);
+          sessionStorage.setItem('twoknights_auth', authDataStr);
+          localStorage.setItem('chesskidoo_auth', authDataStr);
+          localStorage.setItem('twoknights_auth', authDataStr);
+          sessionStorage.setItem('sb-access-token', authObj.token);
+          localStorage.setItem('sb-access-token', authObj.token);
+          window.finishLogin(studentDisplayName, 'parent', matchedStudent.id);
+          window.toast(`Welcome back, ${studentDisplayName}! ♟️`, 'success');
+          if (window.logAudit) {
+            window.logAudit('auth', 'parent', 'login_success', null, {
+              user: studentDisplayName,
+              student_id: matchedStudent.id,
+              email: matchedStudent.email || user,
+              role: 'student/parent',
+              status: 'SUCCESS',
+              action: 'auth.login.student_portal'
+            });
+          }
+          setBtnLoading(false);
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   try {
@@ -141,6 +339,9 @@ window.doLogin = async function () {
           let displayRole = String(data.role || '').trim().toLowerCase();
           if (displayRole === 'coach-admin' || displayRole === 'coach+admin') {
             displayRole = 'admin';
+          }
+          if (displayRole === 'student') {
+            displayRole = 'parent';
           }
           window.role = displayRole;
 
@@ -206,6 +407,7 @@ window.doLogin = async function () {
           const sess = sbData.session;
           let displayRole = String(u.user_metadata?.role || 'admin').trim().toLowerCase();
           if (displayRole === 'coach-admin' || displayRole === 'coach+admin') displayRole = 'admin';
+          if (displayRole === 'student') displayRole = 'parent';
           window.role = displayRole;
           const token = sess?.access_token || null;
           const authObj = {

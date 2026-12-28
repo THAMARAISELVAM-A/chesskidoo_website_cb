@@ -16996,6 +16996,12 @@ setTimeout(function () {
 
   function finishLogin(displayName, userRole, studentId) {
 
+    // Portal students are served by the parent/student portal, whose nav
+    // items, page visibility and body mode all key off the "parent" role.
+    // The auth API returns "student", so normalise it here (covers both
+    // fresh logins and restored sessions).
+    if (userRole === "student") userRole = "parent";
+
     role = userRole;
 
     window.role = userRole; // keep window in sync for modules (access.js, etc.) on both fresh login & session restore
@@ -17178,6 +17184,92 @@ setTimeout(function () {
     }
 
 
+
+    // Paint the parent/student portal immediately instead of waiting for the
+
+    // full 12-endpoint data sync (which can take 10s+ on cold edge functions).
+
+    // The full sync below re-renders with fresh data once it completes.
+
+    if ((userRole === "parent" || userRole === "student") && studentId) {
+
+      const paintChild = (student) => {
+
+        if (!student) return;
+
+        setCurrentStudent(student);
+
+        try {
+
+          renderChild();
+
+        } catch (paintErr) {
+
+          console.warn("[Auth] Child portal early render warning:", paintErr);
+
+        }
+
+      };
+
+      const knownStudent =
+
+        (currentStudent && String(currentStudent.id) === String(studentId) && currentStudent) ||
+
+        (window.currentStudent && String(window.currentStudent.id) === String(studentId) && window.currentStudent) ||
+
+        (Array.isArray(allStudents) ? allStudents.find((s) => String(s.id) === String(studentId)) : null) ||
+
+        (Array.isArray(window.allStudents) ? window.allStudents.find((s) => String(s.id) === String(studentId)) : null) ||
+
+        null;
+
+      if (knownStudent) {
+
+        paintChild(knownStudent);
+
+      } else {
+
+        // Fetch just this student row so the portal paints fast even when the
+
+        // bulk sync is slow or still in flight.
+
+        (async () => {
+
+          try {
+
+            const base = window.SUPABASE_URL;
+
+            const key = window.SUPABASE_ANON_KEY;
+
+            if (!base || !key || typeof fetch !== "function") return;
+
+            const res = await fetch(
+
+              `${base}/rest/v1/students?id=eq.${encodeURIComponent(studentId)}&select=*&limit=1`,
+
+              { headers: { apikey: key, Authorization: `Bearer ${key}` } }
+
+            );
+
+            if (!res.ok) return;
+
+            const rows = await res.json();
+
+            const found = Array.isArray(rows) ? rows[0] : null;
+
+            if (found && String(found.id) === String(studentId) && (role === "parent" || role === "student")) {
+
+              paintChild(found);
+
+            }
+
+          } catch (_) {}
+
+        })();
+
+      }
+
+    }
 
     // Load data in background - use cache for faster initial load
 
