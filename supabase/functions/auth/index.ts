@@ -97,13 +97,16 @@ Deno.serve(async (req) => {
   const ceoPasswords = ['ceo123', 'chief123', 'ceo-admin']
 
   function studentSuccess(student: any, token: string) {
+    const studentPayload = { ...student }
+    delete studentPayload.password
     return new Response(JSON.stringify({
       success: true,
       role: 'student',
       user: student.name || student.email || cleanUser,
       student_id: String(student.id),
       coach_id: null,
-      token
+      token,
+      student: studentPayload
     }), { status: 200, headers: jsonHeaders })
   }
 

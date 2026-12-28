@@ -53,7 +53,7 @@ async function ckFetchPortalRows(table, limit) {
   if (ckPortalRowsInflight[table]) return ckPortalRowsInflight[table];
   const request = (async () => {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
     try {
       const res = await fetch(`${base}/rest/v1/${table}?select=*&limit=${limit}`, {
         headers: { apikey: key, Authorization: `Bearer ${key}` },
@@ -86,8 +86,13 @@ async function ckFetchPortalRows(table, limit) {
     ckFetchPortalRows('coaches', 100).catch(() => {});
   };
   if (typeof document === 'undefined') return;
-  if (document.readyState === 'complete') setTimeout(start, 250);
-  else window.addEventListener('load', () => setTimeout(start, 250), { once: true });
+  // Start as soon as the document is parsed; waiting for window.load can delay
+  // this by several seconds on slow image/font loads.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0), { once: true });
+  } else {
+    setTimeout(start, 0);
+  }
 })();
 
 function ckMatchCoachRow(c, normUser) {
@@ -194,10 +199,21 @@ window.doLogin = async function () {
     return;
   }
 
+  // Wait briefly for a prefetched lookup list; if it is still loading, fall
+  // through to the edge auth fast path instead of blocking the login button.
+  const ckWaitForRows = (table, limit, maxWaitMs) => {
+    const rowsPromise = ckFetchPortalRows(table, limit);
+    return Promise.race([
+      rowsPromise,
+      new Promise((resolve) => setTimeout(() => resolve(null), maxWaitMs)),
+    ]);
+  };
+
   // Fast-path portal coaches with a default portal password.
   if (CK_COACH_DEFAULT_PASSWORDS.includes(pass)) {
     try {
-      const coaches = await ckFetchPortalRows('coaches', 100);
+      const coaches = await ckWaitForRows('coaches', 100, 900);
+      if (Array.isArray(coaches)) {
       const matchedCoach = coaches.find((c) => ckMatchCoachRow(c, fastUser)) || null;
       const isCoachName = fastUser === 'coach' || fastUser.startsWith('coach') || fastUser === 'headcoach' || fastUser === 'trainer';
       if (matchedCoach || (coaches.length === 0 && isCoachName)) {
@@ -239,15 +255,17 @@ window.doLogin = async function () {
         setBtnLoading(false);
         return;
       }
+      }
     } catch (_) {}
   }
 
   // Fast-path portal students with a default portal password.
   if (CK_STUDENT_DEFAULT_PASSWORDS.includes(pass)) {
     try {
-      const students = await ckFetchPortalRows('students', 500);
+      const students = await ckWaitForRows('students', 500, 900);
       const inputEmail = user.toLowerCase().trim();
       const emailPrefix = inputEmail.includes('@') ? inputEmail.split('@')[0].replace(/[^a-z0-9]/g, '') : inputEmail.replace(/[^a-z0-9]/g, '');
+      if (Array.isArray(students)) {
       const matchedStudent = students.find((s) => ckMatchStudentRow(s, inputEmail, emailPrefix, fastUser, user));
       if (matchedStudent) {
         const customPwd = localStorage.getItem('ck_student_password_' + matchedStudent.id) ||
@@ -292,6 +310,7 @@ window.doLogin = async function () {
           setBtnLoading(false);
           return;
         }
+      }
       }
     } catch (_) {}
   }
@@ -368,6 +387,9 @@ window.doLogin = async function () {
           window.currentCoachId = data.coach_id || null;
           window.userId = data.coach_id || null;
           window.studentId = data.student_id || null;
+          if (displayRole === 'parent' && data.student) {
+            window.currentStudent = data.student;
+          }
           // A cosmetic UI error after a successful auth response must never be
           // mistaken for an auth failure (which would replay the login via the
           // direct Supabase fallback and surface a misleading error).
