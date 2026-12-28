@@ -85,14 +85,9 @@ async function ckFetchPortalRows(table, limit) {
     ckFetchPortalRows('students', 500).catch(() => {});
     ckFetchPortalRows('coaches', 100).catch(() => {});
   };
-  if (typeof document === 'undefined') return;
-  // Start as soon as the document is parsed; waiting for window.load can delay
-  // this by several seconds on slow image/font loads.
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0), { once: true });
-  } else {
-    setTimeout(start, 0);
-  }
+  // Start immediately when auth.js executes; waiting for DOMContentLoaded or
+  // window.load can delay this by several seconds on slow pages.
+  setTimeout(start, 0);
 })();
 
 function ckMatchCoachRow(c, normUser) {
@@ -199,20 +194,54 @@ window.doLogin = async function () {
     return;
   }
 
-  // Wait briefly for a prefetched lookup list; if it is still loading, fall
-  // through to the edge auth fast path instead of blocking the login button.
-  const ckWaitForRows = (table, limit, maxWaitMs) => {
+  // Start the edge auth request lazily and share it with the main auth flow,
+  // so a slow lookup fetch never adds to the edge auth round-trip.
+  let edgeAuthPromise = null;
+  const getEdgeAuthPromise = () => {
+    if (!edgeAuthPromise) {
+      edgeAuthPromise = window.apiCall('/api/auth', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'login', username: user, password: pass }),
+        silent: true,
+        timeoutMs: CK_AUTH_TIMEOUT_MS,
+      });
+    }
+    return edgeAuthPromise;
+  };
+
+  const ckHasPortalRows = (table) => {
+    const inMem = table === 'students' ? window.allStudents : window.allCoaches;
+    if (Array.isArray(inMem) && inMem.length > 0) return true;
+    try {
+      const cache = JSON.parse(localStorage.getItem('twoknights_cache') || localStorage.getItem('chesskidoo_cache') || '{}');
+      return Array.isArray(cache[table]) && cache[table].length > 0;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  // Resolve the lookup rows fast when prefetched/cached; otherwise race them
+  // against the edge auth request and use whichever answers first.
+  const ckGetRowsOrEdge = async (table, limit, maxWaitMs) => {
+    if (ckHasPortalRows(table)) {
+      return { rows: await ckFetchPortalRows(table, limit) };
+    }
     const rowsPromise = ckFetchPortalRows(table, limit);
-    return Promise.race([
-      rowsPromise,
-      new Promise((resolve) => setTimeout(() => resolve(null), maxWaitMs)),
+    const edgePromise = getEdgeAuthPromise();
+    edgePromise.catch(() => {});
+    const result = await Promise.race([
+      rowsPromise.then((rows) => ({ rows })),
+      edgePromise.then(() => ({ edge: true }), () => ({ edge: true })),
+      new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), maxWaitMs)),
     ]);
+    return result || {};
   };
 
   // Fast-path portal coaches with a default portal password.
   if (CK_COACH_DEFAULT_PASSWORDS.includes(pass)) {
     try {
-      const coaches = await ckWaitForRows('coaches', 100, 900);
+      const race = await ckGetRowsOrEdge('coaches', 100, 1200);
+      const coaches = race.rows;
       if (Array.isArray(coaches)) {
       const matchedCoach = coaches.find((c) => ckMatchCoachRow(c, fastUser)) || null;
       const isCoachName = fastUser === 'coach' || fastUser.startsWith('coach') || fastUser === 'headcoach' || fastUser === 'trainer';
@@ -262,7 +291,8 @@ window.doLogin = async function () {
   // Fast-path portal students with a default portal password.
   if (CK_STUDENT_DEFAULT_PASSWORDS.includes(pass)) {
     try {
-      const students = await ckWaitForRows('students', 500, 900);
+      const race = await ckGetRowsOrEdge('students', 500, 1200);
+      const students = race.rows;
       const inputEmail = user.toLowerCase().trim();
       const emailPrefix = inputEmail.includes('@') ? inputEmail.split('@')[0].replace(/[^a-z0-9]/g, '') : inputEmail.replace(/[^a-z0-9]/g, '');
       if (Array.isArray(students)) {
@@ -341,12 +371,7 @@ window.doLogin = async function () {
         : Promise.resolve({ data: null, error: null });
 
     try {
-      const authRes = await window.apiCall('/api/auth', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'login', username: user, password: pass }),
-        silent: true,
-        timeoutMs: CK_AUTH_TIMEOUT_MS
-      });
+      const authRes = await getEdgeAuthPromise();
 
       if (authRes && authRes.status > 0 && authRes.status < 500) {
         edgeDefinitive = true;
