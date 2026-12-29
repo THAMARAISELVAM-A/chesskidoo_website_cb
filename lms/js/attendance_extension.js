@@ -543,24 +543,49 @@ window.parseAttendanceNotes = function(notesStr) {
     } catch (_) {}
   }
 
-  // Parse key-value delimiters e.g. "CW: Mate in 3 | HW: Puzzles 1-5 | Duration: 40 mins | Subject: Tactics"
-  const parts = str.split('|');
-  parts.forEach(p => {
-    const trimmed = p.trim();
-    const low = trimmed.toLowerCase();
-    if (low.startsWith('cw:') || low.startsWith('classwork:') || low.startsWith('topic:')) {
-      cw = trimmed.replace(/^(cw|classwork|topic):/i, '').trim();
-      topic = cw;
-    } else if (low.startsWith('hw:') || low.startsWith('homework:')) {
-      hw = trimmed.replace(/^(hw|homework):/i, '').trim();
-    } else if (low.startsWith('duration:') || low.startsWith('time:')) {
-      duration = trimmed.replace(/^(duration|time):/i, '').trim();
-    } else if (low.startsWith('subject:') || low.startsWith('session:')) {
-      subject = trimmed.replace(/^(subject|session):/i, '').trim();
-    } else {
-      if (!general) general = trimmed;
-      else general += ' ' + trimmed;
-    }
+  // Parse both legacy pipe-delimited notes ("CW: Mate in 3 | HW: Puzzles 1-5")
+  // and the line-based format written by Quick Class Session
+  // ("CW: ...\nHW: ...\nGENERAL: Link: ..."). Without newline support the
+  // whole string after "CW:" (including the HW line) was treated as classwork.
+  let mode = 'general';
+  const lines = str.split(/\r?\n/);
+  lines.forEach((rawLine) => {
+    const rawParts = rawLine.includes('|') ? rawLine.split('|') : [rawLine];
+    rawParts.forEach((part) => {
+      const trimmed = part.trim();
+      if (!trimmed) return;
+      if (/^---/.test(trimmed)) { mode = 'general'; return; }
+      const low = trimmed.toLowerCase();
+      if (low.startsWith('cw:') || low.startsWith('classwork:') || low.startsWith('topic:')) {
+        mode = 'cw';
+        const val = trimmed.replace(/^(cw|classwork|topic):/i, '').trim();
+        cw += (cw ? '\n' : '') + val;
+        topic = cw;
+      } else if (low.startsWith('hw:') || low.startsWith('homework:')) {
+        mode = 'hw';
+        const val = trimmed.replace(/^(hw|homework):/i, '').trim();
+        hw += (hw ? '\n' : '') + val;
+      } else if (low.startsWith('general:')) {
+        mode = 'general';
+        const val = trimmed.replace(/^general:/i, '').trim();
+        general += (general ? ' ' : '') + val;
+      } else if (low.startsWith('understanding:')) {
+        mode = 'general';
+        const val = trimmed.replace(/^understanding:/i, '').trim();
+        general += (general ? ' ' : '') + val;
+      } else if (low.startsWith('duration:') || low.startsWith('time:')) {
+        duration = trimmed.replace(/^(duration|time):/i, '').trim();
+      } else if (low.startsWith('subject:') || low.startsWith('session:')) {
+        subject = trimmed.replace(/^(subject|session):/i, '').trim();
+      } else if (mode === 'cw') {
+        cw += (cw ? '\n' : '') + trimmed;
+        topic = cw;
+      } else if (mode === 'hw') {
+        hw += (hw ? '\n' : '') + trimmed;
+      } else {
+        general += (general ? ' ' : '') + trimmed;
+      }
+    });
   });
 
   if (!topic && !cw && general) {

@@ -15031,6 +15031,8 @@
 
           apiCall("/api/batches", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
 
+          apiCall("/api/homework", { timeoutMs: DATA_FETCH_TIMEOUT_MS }),
+
           apiCall("/api/centers", { silent: true }),
 
         ]);
