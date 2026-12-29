@@ -16806,6 +16806,8 @@ let homeworkLoadPromise = null;
 
   function setPage(p) {
 
+    if (p === "ceo-dash" && role !== "ceo") p = "dash";
+
     const adminPages = [
 
       "dash",
@@ -16847,6 +16849,8 @@ let homeworkLoadPromise = null;
       "ceo-centers",
 
       "ceo-staff",
+
+      "ceo-performance",
 
     ];
 
@@ -16931,6 +16935,12 @@ let homeworkLoadPromise = null;
     if (p === "ceo-staff" && document.body.classList.contains("admin-mode") && !document.body.classList.contains("ceo-mode")) {
 
       navEl = $("nav-admin-staff") || navEl;
+
+    }
+
+    if (p === "ceo-performance" && document.body.classList.contains("admin-mode") && !document.body.classList.contains("ceo-mode")) {
+
+      navEl = $("nav-admin-performance") || navEl;
 
     }
 
@@ -45370,6 +45380,13 @@ window._ceoPerfState = {
   payments: [],
   centers: [],
   feedback: [],
+  reviews: [],
+};
+
+window.CK_PERF_FORMULAS = {
+  student: { attendance: 0.5, homework: 0.3, review: 0.2 },
+  coach: { attendance: 0.5, homework: 0.2, review: 0.3 },
+  center: { studentScore: 0.4, coachScore: 0.4, review: 0.2 },
 };
 
 function _escAttr(v) {
@@ -45393,6 +45410,30 @@ async function _perfFetchJson(path) {
     return null;
   }
 }
+function _perfMergeReviews(reviewApi, legacyApi, fallbackReviews) {
+  const hasNew = reviewApi !== null && reviewApi !== undefined;
+  const list = hasNew ? _perfArr(reviewApi).map((r) => ({ ...r })) : (Array.isArray(fallbackReviews) ? fallbackReviews.map((r) => ({ ...r })) : []);
+  const seen = new Set(list.map((r) => String(r.id)));
+  _perfArr(legacyApi).forEach((f) => {
+    if (!f || !f.id) return;
+    const fid = String(f.id);
+    if (seen.has(fid)) return;
+    list.push({
+      id: fid,
+      entity_type: "coach",
+      entity_id: f.coach_id || f.coachId || "",
+      entity_name: f.coach_name || null,
+      rating: f.rating,
+      comments: f.comments,
+      given_by: f.given_by,
+      reviewer_role: "legacy",
+      created_at: f.created_at || f.createdAt,
+    });
+    seen.add(fid);
+  });
+  return list;
+}
+
 async function _fetchCeoPerfData(force) {
   const st = window._ceoPerfState;
   if (st.loaded && !force) return;
@@ -45401,7 +45442,7 @@ async function _fetchCeoPerfData(force) {
     if (!force) return;
   }
   const task = (async () => {
-    const [s, c, a, h, sub, p, ce, fb] = await Promise.all([
+    const [s, c, a, h, sub, p, ce, fb, rev] = await Promise.all([
       _perfFetchJson("/api/students?limit=1000"),
       _perfFetchJson("/api/coaches"),
       _perfFetchJson("/api/attendance"),
@@ -45410,6 +45451,7 @@ async function _fetchCeoPerfData(force) {
       _perfFetchJson("/api/payments?order=payment_date.desc&limit=1000"),
       _perfFetchJson("/api/centers"),
       _perfFetchJson("/api/coach-feedback?limit=1000"),
+      _perfFetchJson("/api/performance-reviews?limit=2000"),
     ]);
     const prefer = (api, fallback) => (api !== null && api !== undefined ? _perfArr(api) : (Array.isArray(fallback) ? fallback : []));
     st.students = prefer(s, window.allStudents);
@@ -45420,10 +45462,45 @@ async function _fetchCeoPerfData(force) {
     st.payments = prefer(p, window.allPayments);
     st.centers = prefer(ce, window.allCenters);
     st.feedback = prefer(fb, st.feedback);
+    st.reviews = _perfMergeReviews(rev, fb, st.reviews);
     st.loaded = true;
   })();
   window._ceoPerfFetching = task;
   try { await task; } finally { if (window._ceoPerfFetching === task) window._ceoPerfFetching = null; }
+}
+
+function _perfWeighted(parts) {
+  const list = (parts || []).filter((p) => p && p.v !== null && p.v !== undefined && Number.isFinite(Number(p.v)) && p.w > 0);
+  const wsum = list.reduce((a, p) => a + p.w, 0);
+  if (!(wsum > 0)) return null;
+  return Math.round(list.reduce((a, p) => a + p.w * Number(p.v), 0) / wsum);
+}
+
+function _perfFormulaText(type) {
+  const f = window.CK_PERF_FORMULAS || {};
+  const pct = (w) => Math.round(Number(w || 0) * 100) + "%";
+  const t = String(type || "coach").toLowerCase();
+  if (t === "student") {
+    const w = f.student || { attendance: 0.5, homework: 0.3, review: 0.2 };
+    return `Student Score = Attendance % × ${pct(w.attendance)} + Homework Completion % × ${pct(w.homework)} + Admin Review (rating / 5 × 100) × ${pct(w.review)}`;
+  }
+  if (t === "coach") {
+    const w = f.coach || { attendance: 0.5, homework: 0.2, review: 0.3 };
+    return `Coach Score = Attendance % × ${pct(w.attendance)} + Homework Completion % × ${pct(w.homework)} + Admin Review (rating / 5 × 100) × ${pct(w.review)}`;
+  }
+  const w = f.center || { studentScore: 0.4, coachScore: 0.4, review: 0.2 };
+  return `Center Score = Avg Student Score × ${pct(w.studentScore)} + Avg Coach Score × ${pct(w.coachScore)} + Center Admin Review (rating / 5 × 100) × ${pct(w.review)}`;
+}
+window._perfFormulaText = _perfFormulaText;
+
+function _renderCeoPerfFormulas() {
+  const el = $("ceo-perf-formula-body");
+  if (!el) return;
+  el.innerHTML =
+    `<div><strong>Student:</strong> ${escapeHtml(_perfFormulaText("student"))}</div>` +
+    `<div><strong>Coach:</strong> ${escapeHtml(_perfFormulaText("coach"))}</div>` +
+    `<div><strong>Center:</strong> ${escapeHtml(_perfFormulaText("center"))}</div>` +
+    `<div class="ceo-perf-formula-note">Admin Review = average 1–5 rating mapped to 0–100 (rating / 5 × 100). Attendance counts Present + Late. Homework Completion = completed submissions ÷ submissions. Weights re-normalize automatically over components that have data. Period and Center filters apply to all metrics and reviews. Admin and CEO logins can record a review on any row.</div>`;
 }
 
 function _perfPeriodCutoff(period) {
@@ -45459,9 +45536,16 @@ function _perfAttCell(pct, detail) {
   if (pct === null || pct === undefined) return '<span class="ceo-perf-muted">—</span>';
   return `<div style="font-weight:700;color:var(--ceo-text-strong);">${pct}%</div>${_perfBar(pct)}<div class="ceo-perf-sub">${escapeHtml(detail || "")}</div>`;
 }
-function _perfFeedbackCell(avg, count) {
-  if (!count) return '<span class="ceo-perf-muted">Not rated</span>';
-  return `<div><span class="ceo-perf-stars">${_perfStars(avg)}</span> <span style="font-weight:700;">${Number(avg).toFixed(1)}</span></div><div class="ceo-perf-sub">${count} review${count === 1 ? "" : "s"}</div>`;
+function _perfReviewCell(avg, count, latest) {
+  if (!count) return '<span class="ceo-perf-muted">Not reviewed</span>';
+  let snippet = "";
+  if (latest && latest.comments) {
+    const full = String(latest.comments);
+    const short = full.length > 46 ? full.slice(0, 46) + "..." : full;
+    snippet = `<div class="ceo-perf-sub" title="${_escAttr(full)}">"${escapeHtml(short)}"</div>`;
+  }
+  const reviewer = latest && latest.given_by ? " · " + escapeHtml(String(latest.given_by)) : "";
+  return `<div><span class="ceo-perf-stars">${_perfStars(avg)}</span> <span style="font-weight:700;">${Number(avg).toFixed(1)}</span></div><div class="ceo-perf-sub">${count} review${count === 1 ? "" : "s"}${reviewer}</div>${snippet}`;
 }
 
 function _buildCeoPerfModel() {
@@ -45482,7 +45566,7 @@ function _buildCeoPerfModel() {
   const submissions = st.submissions || [];
   const payments = st.payments || [];
   const centers = st.centers || [];
-  const feedback = st.feedback || [];
+  const reviews = st.reviews || [];
 
   const studentById = new Map();
   students.forEach((s) => studentById.set(String(s.id), s));
@@ -45574,6 +45658,36 @@ function _buildCeoPerfModel() {
     }
     return { key: fallbackKey, id: rawIdStr || fallbackKey, name: dispName, record: null };
   };
+
+  // Admin reviews (students / coaches / centers), aggregated within the selected period.
+  const reviewStats = new Map();
+  reviews.forEach((r) => {
+    if (!r) return;
+    if (!inPeriod(r.created_at || r.createdAt)) return;
+    const type = String(r.entity_type || "coach").toLowerCase();
+    if (type !== "student" && type !== "coach" && type !== "center") return;
+    const rawId = String(r.entity_id || r.coach_id || r.coachId || "").trim();
+    if (!rawId) return;
+    const rating = Number(r.rating) || 0;
+    if (!(rating >= 1 && rating <= 5)) return;
+    const key = type === "coach" ? ("coach:" + resolveCoach(rawId, r.entity_name || "", null).key) : (type + ":" + rawId);
+    if (!reviewStats.has(key)) reviewStats.set(key, { sum: 0, count: 0, avg: null, latest: null });
+    const b = reviewStats.get(key);
+    b.sum += rating;
+    b.count += 1;
+    const ts = String(r.created_at || r.createdAt || "");
+    if (!b.latest || ts >= String(b.latest.created_at || "")) {
+      b.latest = {
+        rating,
+        comments: r.comments || "",
+        given_by: r.given_by || "",
+        reviewer_role: r.reviewer_role || "",
+        created_at: ts,
+      };
+    }
+  });
+  reviewStats.forEach((b) => { b.avg = b.count > 0 ? Math.round((b.sum / b.count) * 100) / 100 : null; });
+  const reviewOf = (key) => reviewStats.get(key) || { sum: 0, count: 0, avg: null, latest: null };
 
   const newAttBucket = () => ({ total: 0, attended: 0, present: 0, late: 0, absent: 0, excused: 0 });
   const applyAttStatus = (o, status) => {
@@ -45686,29 +45800,20 @@ function _buildCeoPerfModel() {
     }
   });
 
-  feedback.forEach((f) => {
-    if (!inPeriod(f.created_at || f.createdAt)) return;
-    const rc = resolveCoach(f.coach_id || f.coachId || "", "", null);
-    const cs = coachStats.get(rc.key);
-    if (!cs || !coachInScope(cs)) return;
-    const rating = Number(f.rating) || 0;
-    if (rating >= 1 && rating <= 5) {
-      cs.fbSum += rating;
-      cs.fbCount += 1;
-    }
-  });
-
   coachStats.forEach((cs) => {
     cs.inScope = coachInScope(cs);
+    const rv = reviewOf("coach:" + cs.key);
+    cs.fbSum = rv.sum;
+    cs.fbCount = rv.count;
+    cs.feedbackLatest = rv.latest;
     cs.attendancePct = _perfPct(cs.attended, cs.total);
-    cs.feedbackAvg = cs.fbCount > 0 ? Math.round((cs.fbSum / cs.fbCount) * 100) / 100 : null;
+    cs.feedbackAvg = rv.avg;
     cs.homeworkPct = cs.subTotal > 0 ? _perfPct(cs.subCompleted, cs.subTotal) : null;
     const parts = [];
     if (cs.attendancePct !== null) parts.push({ w: 0.5, v: cs.attendancePct });
-    if (cs.feedbackAvg !== null) parts.push({ w: 0.3, v: (cs.feedbackAvg / 5) * 100 });
     if (cs.homeworkPct !== null) parts.push({ w: 0.2, v: cs.homeworkPct });
-    const wsum = parts.reduce((a, p) => a + p.w, 0);
-    cs.score = wsum > 0 ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wsum) : null;
+    if (cs.feedbackAvg !== null) parts.push({ w: 0.3, v: (cs.feedbackAvg / 5) * 100 });
+    cs.score = _perfWeighted(parts);
     let active = 0;
     cs.studentIds.forEach((sid) => {
       const s = studentById.get(sid);
@@ -45727,11 +45832,12 @@ function _buildCeoPerfModel() {
     const hw = hwByStudent.get(sid) || { total: 0, completed: 0 };
     const attendancePct = _perfPct(att.attended, att.total);
     const homeworkPct = hw.total > 0 ? _perfPct(hw.completed, hw.total) : null;
+    const rvS = reviewOf("student:" + sid);
     const parts = [];
-    if (attendancePct !== null) parts.push({ w: 0.6, v: attendancePct });
-    if (homeworkPct !== null) parts.push({ w: 0.4, v: homeworkPct });
-    const wsum = parts.reduce((a, p) => a + p.w, 0);
-    const score = wsum > 0 ? Math.round(parts.reduce((a, p) => a + p.w * p.v, 0) / wsum) : null;
+    if (attendancePct !== null) parts.push({ w: 0.5, v: attendancePct });
+    if (homeworkPct !== null) parts.push({ w: 0.3, v: homeworkPct });
+    if (rvS.avg !== null) parts.push({ w: 0.2, v: (rvS.avg / 5) * 100 });
+    const score = _perfWeighted(parts);
     const coachResolved = s.coach_id ? resolveCoach(s.coach_id, "", sid) : null;
     let arrears = 0;
     try {
@@ -45749,6 +45855,7 @@ function _buildCeoPerfModel() {
       centerName: centerNameOf(studentCenterId(s)),
       attendancePct, attTotal: att.total, attPresent: att.present, attLate: att.late, attAbsent: att.absent,
       homeworkPct, hwTotal: hw.total, hwCompleted: hw.completed,
+      reviewAvg: rvS.avg, reviewCount: rvS.count, reviewLatest: rvS.latest,
       arrears, score,
     };
   });
@@ -45784,8 +45891,7 @@ function _buildCeoPerfModel() {
       subTotal += 1;
       if (completedStatuses.has(status) || !status) subCompleted += 1;
     });
-    let fbSum = 0, fbCount = 0;
-    cCoachRows.forEach((cs) => { if (cs.fbCount > 0) { fbSum += cs.fbSum; fbCount += cs.fbCount; } });
+    const rvC = reviewOf("center:" + (c.id || "__none__"));
     let revenue = 0;
     payments.forEach((p) => {
       if (!inPeriod(p.payment_date || p.created_at || p.date)) return;
@@ -45800,16 +45906,22 @@ function _buildCeoPerfModel() {
       const stt = String(s.status || "active").toLowerCase();
       return stt !== "inactive" && stt !== "archived";
     }).length;
+    const cScoreParts = [];
+    const cStudentAvg = avgOf(cStudentScores);
+    const cCoachAvg = avgOf(cCoachScores);
+    if (cStudentAvg !== null) cScoreParts.push({ w: 0.4, v: cStudentAvg });
+    if (cCoachAvg !== null) cScoreParts.push({ w: 0.4, v: cCoachAvg });
+    if (rvC.avg !== null) cScoreParts.push({ w: 0.2, v: (rvC.avg / 5) * 100 });
     return {
-      id: c.id, name: c.name, code: c.code, status: c.status,
+      id: c.id, reviewId: c.id || "__none__", name: c.name, code: c.code, status: c.status,
       studentCount: activeStudents,
       coachCount: cCoaches.size,
       attendancePct: _perfPct(cAtt.attended, cAtt.total), attTotal: cAtt.total,
       hwAssigned: assigned, hwSubTotal: subTotal, hwSubCompleted: subCompleted,
       homeworkPct: subTotal > 0 ? _perfPct(subCompleted, subTotal) : null,
-      feedbackAvg: fbCount > 0 ? Math.round((fbSum / fbCount) * 100) / 100 : null, feedbackCount: fbCount,
+      reviewAvg: rvC.avg, reviewCount: rvC.count, reviewLatest: rvC.latest,
       revenue,
-      score: avgOf([...cStudentScores, ...cCoachScores]),
+      score: _perfWeighted(cScoreParts),
     };
   }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 
@@ -45908,7 +46020,7 @@ function _renderCeoPerfTab(model) {
               <th>Students</th>
               <th>Attendance</th>
               <th>Homework</th>
-              <th>Admin Feedback</th>
+              <th>Admin Review</th>
               <th>Perf Score</th>
               <th>Action</th>
             </tr>
@@ -45932,10 +46044,10 @@ function _renderCeoPerfTab(model) {
                     <div>${cs.hwAssigned} assigned</div>
                     ${cs.subTotal > 0 ? `<div class="ceo-perf-sub">${cs.homeworkPct}% submissions done</div>` : '<div class="ceo-perf-sub">No submissions yet</div>'}
                   </td>
-                  <td>${_perfFeedbackCell(cs.feedbackAvg || 0, cs.fbCount)}</td>
+                  <td>${_perfReviewCell(cs.feedbackAvg || 0, cs.fbCount, cs.feedbackLatest)}</td>
                   <td>${_perfScoreBadge(cs.score)}</td>
                   <td>
-                    <button type="button" class="ceo-perf-btn gold" data-coach-id="${_escAttr(cs.id || cs.key)}" data-coach-name="${_escAttr(cs.name)}" onclick="window._ceoPerfFeedbackFromEl(this)">★ Feedback</button>
+                    <button type="button" class="ceo-perf-btn gold" data-review-type="coach" data-review-id="${_escAttr(cs.id || cs.key)}" data-review-name="${_escAttr(cs.name)}" onclick="window._ceoPerfReviewFromEl(this)">★ Feedback</button>
                   </td>
                 </tr>
               `;
@@ -45964,7 +46076,9 @@ function _renderCeoPerfTab(model) {
               <th>Attendance</th>
               <th>Homework</th>
               <th>Fee Arrears</th>
+              <th>Admin Review</th>
               <th>Perf Score</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -45983,7 +46097,9 @@ function _renderCeoPerfTab(model) {
                     : '<span class="ceo-perf-muted">—</span><div class="ceo-perf-sub">No submissions</div>'}
                 </td>
                 <td>${r.arrears > 0 ? `<span style="color:var(--ceo-danger);font-weight:700;">₹${r.arrears.toLocaleString("en-IN")}</span>` : '<span class="ceo-perf-muted">₹0</span>'}</td>
+                <td>${_perfReviewCell(r.reviewAvg || 0, r.reviewCount, r.reviewLatest)}</td>
                 <td>${_perfScoreBadge(r.score)}</td>
+                <td><button type="button" class="ceo-perf-btn gold" data-review-type="student" data-review-id="${_escAttr(r.id)}" data-review-name="${_escAttr(r.name)}" onclick="window._ceoPerfReviewFromEl(this)">Review</button></td>
               </tr>
             `).join("")}
           </tbody>
@@ -46008,9 +46124,10 @@ function _renderCeoPerfTab(model) {
             <th>Coaches</th>
             <th>Attendance</th>
             <th>Homework</th>
-            <th>Admin Feedback</th>
+            <th>Admin Review</th>
             <th>Revenue (period)</th>
             <th>Perf Score</th>
+            <th>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -46027,9 +46144,10 @@ function _renderCeoPerfTab(model) {
                 <div>${c.hwAssigned} assigned</div>
                 ${c.hwSubTotal > 0 ? `<div class="ceo-perf-sub">${c.homeworkPct}% submissions done</div>` : '<div class="ceo-perf-sub">No submissions yet</div>'}
               </td>
-              <td>${_perfFeedbackCell(c.feedbackAvg || 0, c.feedbackCount)}</td>
+              <td>${_perfReviewCell(c.reviewAvg || 0, c.reviewCount, c.reviewLatest)}</td>
               <td style="font-variant-numeric:tabular-nums;">₹${Math.round(c.revenue).toLocaleString("en-IN")}</td>
               <td>${_perfScoreBadge(c.score)}</td>
+              <td><button type="button" class="ceo-perf-btn gold" data-review-type="center" data-review-id="${_escAttr(c.reviewId || c.id || "__none__")}" data-review-name="${_escAttr(c.name)}" onclick="window._ceoPerfReviewFromEl(this)">Review</button></td>
             </tr>
           `).join("")}
         </tbody>
@@ -46041,6 +46159,7 @@ function _renderCeoPerfTab(model) {
 window.renderCeoPerformancePage = async function (force) {
   const content = $("ceo-perf-content");
   if (!content) return;
+  _renderCeoPerfFormulas();
   if (!window._ceoPerfState.loaded) {
     content.innerHTML = '<div class="ceo-perf-empty">Loading performance data…</div>';
   }
@@ -46160,6 +46279,145 @@ window.deleteCoachFeedback = async function (id) {
   } catch (e) {
     toast("Failed to delete feedback: " + e.message, "error");
   }
+};
+
+// ---- Unified performance reviews (students / coaches / centers) ----
+window._ckPerfReviewTarget = { type: "coach", id: "", name: "" };
+
+window.openPerformanceReviewModal = async function (type, entityId, entityName) {
+  if (!$("coach-feedback-modal")) return;
+  const t = String(type || "coach").toLowerCase();
+  const label = t === "student" ? "Student" : (t === "center" ? "Center" : "Coach");
+  window._ckPerfReviewTarget = { type: t, id: String(entityId || ""), name: String(entityName || label) };
+  if ($("coach-feedback-title")) $("coach-feedback-title").textContent = "Review " + label + ": " + (entityName || label);
+  if ($("cf-coach-id")) $("cf-coach-id").value = String(entityId || "");
+  if ($("cf-rating")) $("cf-rating").value = "5";
+  if ($("cf-comments")) $("cf-comments").value = "";
+  const hint = $("cf-formula-hint");
+  if (hint) hint.innerHTML = "<strong>Default formula:</strong> " + escapeHtml(_perfFormulaText(t));
+  const hist = $("cf-history");
+  if (hist) hist.innerHTML = '<div class="ceo-cf-empty">Loading previous reviews...</div>';
+  openModal("coach-feedback-modal");
+  await window._loadPerformanceReviewHistory(t, entityId);
+};
+
+window._loadPerformanceReviewHistory = async function (type, entityId) {
+  const hist = $("cf-history");
+  if (!hist) return;
+  const data = await _perfFetchJson("/api/performance-reviews?entity_type=" + encodeURIComponent(type) + "&entity_id=" + encodeURIComponent(entityId) + "&limit=20");
+  const list = _perfArr(data);
+  if (!list.length) {
+    hist.innerHTML = '<div class="ceo-cf-empty">No reviews recorded yet for this ' + escapeHtml(type) + '.</div>';
+    return;
+  }
+  hist.innerHTML = list.map((f) => {
+    const rating = Math.max(1, Math.min(5, Number(f.rating) || 1));
+    const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
+    const dt = f.created_at ? new Date(f.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+    const by = f.given_by ? " · " + String(f.given_by) : "";
+    const role = f.reviewer_role ? " (" + String(f.reviewer_role) + ")" : "";
+    return `
+      <div class="ceo-cf-item">
+        <div class="ceo-cf-item-top">
+          <span class="ceo-cf-stars">${stars}</span>
+          <span class="ceo-cf-date">${escapeHtml(dt + by + role)}</span>
+        </div>
+        ${f.comments ? `<div class="ceo-cf-comment">${escapeHtml(f.comments)}</div>` : ""}
+        <button type="button" class="ceo-cf-del" onclick="window.deletePerformanceReview('${_escAttr(f.id)}')">Delete</button>
+      </div>
+    `;
+  }).join("");
+};
+
+window.savePerformanceReview = async function () {
+  const target = window._ckPerfReviewTarget || {};
+  const entityType = String(target.type || "coach").toLowerCase();
+  const entityId = String(target.id || ($("cf-coach-id") ? $("cf-coach-id").value : "") || "").trim();
+  const rating = parseInt($("cf-rating") ? $("cf-rating").value : "", 10);
+  const comments = $("cf-comments") ? $("cf-comments").value.trim() : "";
+  if (!entityId) { toast("No " + entityType + " selected", "error"); return; }
+  if (!(rating >= 1 && rating <= 5)) { toast("Select a rating between 1 and 5", "error"); return; }
+  const roleStr = String(window.role || "admin").toLowerCase();
+  const givenBy = roleStr === "ceo" ? "CEO" : (roleStr === "master" ? "Master" : "Admin");
+  try {
+    const res = await apiCall("/api/performance-reviews", {
+      method: "POST",
+      body: JSON.stringify({
+        entity_type: entityType,
+        entity_id: entityId,
+        entity_name: target.name || "",
+        rating,
+        comments,
+        given_by: givenBy,
+        reviewer_role: roleStr,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to save review: " + (err.error || ("Server error " + res.status)), "error");
+      return;
+    }
+    toast("Performance review saved", "success");
+    closeModal("coach-feedback-modal");
+    window._ceoPerfState.loaded = false;
+    if ($("page-ceo-performance") && $("page-ceo-performance").classList.contains("active")) {
+      await window.renderCeoPerformancePage(true);
+    }
+    if ($("page-ceo-staff") && $("page-ceo-staff").classList.contains("active") && typeof window.renderCeoStaffPage === "function") {
+      window.renderCeoStaffPage(true);
+    }
+  } catch (e) {
+    toast("Failed to save review: " + e.message, "error");
+  }
+};
+
+window.deletePerformanceReview = async function (id) {
+  if (!id) return;
+  try {
+    const res = await apiCall("/api/performance-reviews?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast("Failed to delete review: " + (err.error || ("Server error " + res.status)), "error");
+      return;
+    }
+    toast("Review deleted", "success");
+    const target = window._ckPerfReviewTarget || {};
+    if (target.type && target.id) await window._loadPerformanceReviewHistory(target.type, target.id);
+    window._ceoPerfState.loaded = false;
+    if ($("page-ceo-performance") && $("page-ceo-performance").classList.contains("active")) {
+      await window.renderCeoPerformancePage(true);
+    }
+  } catch (e) {
+    toast("Failed to delete review: " + e.message, "error");
+  }
+};
+
+// Backward-compatible wrappers (staff page + older "Feedback" buttons)
+window.openCoachFeedbackModal = async function (coachId, coachName) {
+  return window.openPerformanceReviewModal("coach", coachId, coachName || "Coach");
+};
+window._loadCoachFeedbackHistory = async function (coachId) {
+  return window._loadPerformanceReviewHistory("coach", coachId);
+};
+window.saveCoachFeedback = async function () {
+  if (!window._ckPerfReviewTarget || !window._ckPerfReviewTarget.id) {
+    window._ckPerfReviewTarget = { type: "coach", id: $("cf-coach-id") ? $("cf-coach-id").value : "", name: "Coach" };
+  }
+  return window.savePerformanceReview();
+};
+window.deleteCoachFeedback = async function (id) {
+  return window.deletePerformanceReview(id);
+};
+window._ceoPerfReviewFromEl = function (el) {
+  if (!el) return;
+  const type = el.getAttribute("data-review-type") || "coach";
+  const id = el.getAttribute("data-review-id") || el.getAttribute("data-coach-id") || "";
+  const name = el.getAttribute("data-review-name") || el.getAttribute("data-coach-name") || "";
+  window.openPerformanceReviewModal(type, id, name);
+};
+window._ceoPerfFeedbackFromEl = function (el) {
+  if (!el) return;
+  window.openPerformanceReviewModal("coach", el.getAttribute("data-coach-id") || "", el.getAttribute("data-coach-name") || "Coach");
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
