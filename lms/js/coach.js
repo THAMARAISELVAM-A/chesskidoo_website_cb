@@ -966,6 +966,209 @@ function initStudentPageObserver() {
     }
   };
 
+  // Group the coach's recent attendance rows into (date + batch) sessions and
+  // expose an in-place editor for attendance + the linked homework assignment.
+  function ckCoachFindBatchForStudent(student, coachBatches) {
+    if (!student) return null;
+    const sid = String(student.id);
+    for (const b of coachBatches || []) {
+      const ids = Array.isArray(b.student_ids) ? b.student_ids.map(String) : (window.parseStudentIds ? window.parseStudentIds(b.student_ids) : []);
+      if (ids.map(String).includes(sid)) return b;
+    }
+    for (const b of coachBatches || []) {
+      if (student.batch_id && String(student.batch_id) === String(b.id)) return b;
+      const names = [b.name, b.batch_name].filter(Boolean).map(String);
+      if (student.batch && names.includes(String(student.batch))) return b;
+    }
+    return null;
+  }
+
+  window.renderCoachAttendanceSessions = function () {
+    const container = document.getElementById('coach-recent-sessions');
+    if (!container) return;
+    const esc = window.escapeHtml || ((v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+    const coachId = window.currentCoachId || window.userId || (typeof getCurrentCoachIdFromStorage === 'function' ? getCurrentCoachIdFromStorage() : '');
+    const isCoach = String(window.role || '').toLowerCase() === 'coach';
+    const sameCoach = (id) => window.ckSameCoach ? window.ckSameCoach(id, coachId) : String(id || '') === String(coachId || '');
+    let coachBatches = window.allBatches || [];
+    if (coachId) {
+      const mine = coachBatches.filter((b) => sameCoach(b.coach_id));
+      if (isCoach) coachBatches = mine;
+      else if (mine.length) coachBatches = mine;
+    }
+    const studentById = new Map((window.allStudents || []).map((s) => [String(s.id), s]));
+    const groupMap = new Map();
+
+    (window.allAttendance || []).forEach((rec) => {
+      if (!rec || !rec.date) return;
+      const date = String(rec.date).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      const sid = String(rec.studentId || rec.student_id || '');
+      if (!sid) return;
+      const student = studentById.get(sid);
+      if (!student) return;
+      const batch = ckCoachFindBatchForStudent(student, coachBatches);
+      if (!batch) return;
+      const batchId = String(batch.id);
+      const key = date + '|' + batchId;
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
+          key,
+          date,
+          batchId,
+          batchName: batch.name || batch.batch_name || batchId,
+          coachId: rec.coachId || rec.coach_id || batch.coach_id || coachId,
+          records: []
+        });
+      }
+      const g = groupMap.get(key);
+      if (g.records.some((r) => r.studentId === sid)) return;
+      g.records.push({
+        studentId: sid,
+        studentName: student.name || student.full_name || sid,
+        status: String(rec.status || '').toLowerCase(),
+        notes: rec.notes || rec.note || '',
+        recordId: rec.id || null
+      });
+    });
+
+    const sessions = [];
+    groupMap.forEach((g) => {
+      g.records.sort((a, b) => String(a.studentName).localeCompare(String(b.studentName)));
+      const parsedList = g.records.map((r) => (window.parseAttendanceNotes ? window.parseAttendanceNotes(r.notes) : { cw: '', hw: '', general: '' }));
+      const cw = (parsedList.find((p) => p.cw) || {}).cw || '';
+      const hwNote = (parsedList.find((p) => p.hw) || {}).hw || '';
+      const generalNote = (parsedList.find((p) => p.general) || {}).general || '';
+
+      const candidates = (window.allHomework || []).filter((h) => h && String(h.batch_id || '') === g.batchId);
+      let bestHw = null;
+      let bestScore = 0;
+      candidates.forEach((h) => {
+        const due = h.due_date ? String(h.due_date).slice(0, 10) : '';
+        let score = 0;
+        if (due === g.date) score += 4;
+        if (hwNote && h.title && String(h.title).trim().toLowerCase() === String(hwNote).trim().toLowerCase()) score += 3;
+        if (score <= 0) return;
+        if (score > bestScore) {
+          bestHw = h;
+          bestScore = score;
+        } else if (score === bestScore) {
+          // Prefer the more recently updated assignment when scores tie.
+          const prevTs = bestHw ? String(bestHw.updated_at || bestHw.created_at || '') : '';
+          const curTs = String(h.updated_at || h.created_at || '');
+          if (curTs >= prevTs) bestHw = h;
+        }
+      });
+
+      const hw = bestHw || null;
+      const files = hw
+        ? (Array.isArray(hw.attachment_urls) && hw.attachment_urls.length ? hw.attachment_urls : (Array.isArray(hw.questions_files) ? hw.questions_files : []))
+        : [];
+      const title = (hw && hw.title) || hwNote || `${g.batchName} Session`;
+      const desc = hw && hw.description ? String(hw.description) : '';
+      let descCw = desc;
+      const descCut = desc.search(/\n?\s*(Class Link:|Reference Links:)/i);
+      if (descCut !== -1) descCw = desc.slice(0, descCut);
+      descCw = descCw.trim();
+
+      let classLink = '';
+      const generalLink = generalNote.match(/Link:\s*(\S+)/i);
+      if (generalLink) classLink = generalLink[1];
+      if (!classLink) {
+        const descLink = desc.match(/Class Link:\s*(\S+)/i);
+        if (descLink) classLink = descLink[1];
+      }
+      const refLinks = [];
+      const refIdx = desc.search(/Reference Links:/i);
+      if (refIdx !== -1) {
+        desc.slice(refIdx).split('\n').slice(1).forEach((line) => {
+          const t = line.trim();
+          if (/^-\s+/.test(t)) refLinks.push(t.replace(/^-\s+/, '').trim());
+        });
+      }
+
+      g.title = title;
+      g.cw = cw || descCw || '';
+      g.hwNote = hwNote || '';
+      g.general = generalNote || '';
+      g.classLink = classLink || '';
+      g.refLinks = refLinks.filter(Boolean);
+      g.dueDate = hw && hw.due_date ? String(hw.due_date).slice(0, 10) : g.date;
+      g.homeworkId = hw ? hw.id : null;
+      g.homework = hw;
+      g.files = files;
+      sessions.push(g);
+    });
+
+    sessions.sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return String(a.batchName).localeCompare(String(b.batchName));
+    });
+    window._ckCoachSessions = sessions;
+
+    const header = '<div class="coach-section-row" style="margin-bottom:12px;">' +
+      '<div><h3 class="coach-section-title" style="font-size:18px;">Recent Attendance Sessions</h3>' +
+      '<p style="margin:4px 0 0; color:var(--ivory-dim); font-size:12px;">Edit an existing session\'s attendance and its linked homework in place — no duplicate records are created.</p></div>' +
+      '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">' +
+      '<button class="btn btn-outline-grey btn-sm" onclick="window.renderCoachAttendanceSessions && window.renderCoachAttendanceSessions()">↻ Refresh</button>' +
+      '</div></div>';
+
+    if (!sessions.length) {
+      container.innerHTML = header + '<div class="empty-state" style="padding:18px;"><span class="empty-icon">🗂️</span><p style="margin:4px 0;">No attendance sessions found yet. Use <strong>Upload Files / Class Session</strong> to create one.</p></div>';
+      return;
+    }
+
+    const statusBadge = (st) => {
+      const s = String(st || '').toLowerCase();
+      const color = s === 'present' ? '#22c55e' : s === 'absent' ? '#ef4444' : s === 'late' ? '#f59e0b' : '#94a3b8';
+      const label = s === 'present' ? 'P' : s === 'absent' ? 'A' : s === 'late' ? 'L' : s === 'excused' ? 'E' : '?';
+      return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:10px;border:1px solid ${color}55;background:${color}1a;color:${color};font-size:10px;font-weight:700;" title="${esc(st || 'unmarked')}">${label}</span>`;
+    };
+
+    const rowsHtml = sessions.map((s, idx) => {
+      const presentCount = s.records.filter((r) => r.status === 'present' || r.status === 'late').length;
+      const absentCount = s.records.filter((r) => r.status === 'absent').length;
+      const otherCount = Math.max(0, s.records.length - presentCount - absentCount);
+      const studentChips = s.records.map((r) =>
+        `<span style="display:inline-flex;align-items:center;gap:5px;margin:2px 6px 2px 0;font-size:11px;color:var(--ivory);white-space:nowrap;">${esc(r.studentName)} ${statusBadge(r.status)}</span>`
+      ).join('');
+      const hwLabel = s.homeworkId
+        ? `<span style="color:var(--gold);font-weight:600;">${esc(s.title)}</span>` + (s.files.length ? ` <span style="color:var(--ivory-dim);font-size:11px;">📎 ${s.files.length}</span>` : '')
+        : (s.hwNote ? `<span style="color:var(--ivory-dim);">${esc(s.hwNote)}</span> <span style="font-size:10px;color:#f59e0b;">(no linked assignment)</span>` : '<span style="color:var(--ivory-dim);">—</span>');
+      const dateLabel = new Date(s.date + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const hwBtn = s.homeworkId
+        ? `<button class="btn btn-outline-grey btn-sm" onclick="window.editHomeworkAssignment && window.editHomeworkAssignment('${esc(s.homeworkId)}')" title="Edit linked homework title, notes, due date or files">📄 Edit Homework</button>`
+        : '';
+      return '<tr data-session-key="' + esc(s.key) + '">' +
+        '<td style="white-space:nowrap;color:var(--ivory);font-weight:600;">' + esc(dateLabel) + '</td>' +
+        '<td style="color:var(--ivory);">' + esc(s.batchName) + '</td>' +
+        '<td><div style="margin-bottom:2px;"><span style="font-size:11px;color:#22c55e;font-weight:700;">' + presentCount + ' present</span> · <span style="font-size:11px;color:#ef4444;font-weight:700;">' + absentCount + ' absent</span>' + (otherCount ? ` · <span style="font-size:11px;color:#94a3b8;">${otherCount} other</span>` : '') + '</div><div style="display:flex;flex-wrap:wrap;">' + studentChips + '</div></td>' +
+        '<td>' + hwLabel + '</td>' +
+        '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        `<button class="btn btn-gold btn-sm" onclick="window.editCoachSessionByIndex && window.editCoachSessionByIndex(${idx})" title="Edit attendance and linked homework for this session">✏️ Edit Attendance + Homework</button>` +
+        hwBtn +
+        '</div></td></tr>';
+    }).join('');
+
+    container.innerHTML = header +
+      '<div class="coach-table-wrap"><table class="coach-mini-table" id="coach-recent-sessions-table">' +
+      '<thead><tr><th>Date</th><th>Batch</th><th>Attendance</th><th>Homework</th><th>Actions</th></tr></thead>' +
+      '<tbody>' + rowsHtml + '</tbody></table></div>';
+  };
+
+  window.editCoachSessionByIndex = function (index) {
+    const session = (window._ckCoachSessions || [])[index];
+    if (!session) {
+      if (window.toast) window.toast('Session not found. Please refresh and try again.', 'error');
+      return;
+    }
+    if (typeof window.openQuickClassSessionModal !== 'function') {
+      if (window.toast) window.toast('Session editor is unavailable. Please refresh and try again.', 'error');
+      return;
+    }
+    window.openQuickClassSessionModal({ editSession: session });
+  };
+
   window.renderCoachAttendance = function () {
     const container = document.getElementById('coach-attendance-content');
     if (!container) return;
@@ -1017,6 +1220,7 @@ function initStudentPageObserver() {
         const d = await res.json();
         window.allAttendance = d.data || d;
         renderCoachAttendance();
+        if (typeof window.renderCoachAttendanceSessions === 'function') window.renderCoachAttendanceSessions();
       }
     } catch (e) {
       console.warn('Failed to refresh attendance:', e);
@@ -1066,6 +1270,9 @@ function initStudentPageObserver() {
       if (typeof window.renderCoachAttendanceHomeworkCalendar === 'function') {
         window.renderCoachAttendanceHomeworkCalendar();
       }
+      if (typeof window.renderCoachAttendanceSessions === 'function') {
+        window.renderCoachAttendanceSessions();
+      }
       return;
     }
 
@@ -1112,6 +1319,9 @@ function initStudentPageObserver() {
     updateCoachAttStats();
     if (typeof window.renderCoachAttendanceHomeworkCalendar === 'function') {
       window.renderCoachAttendanceHomeworkCalendar();
+    }
+    if (typeof window.renderCoachAttendanceSessions === 'function') {
+      window.renderCoachAttendanceSessions();
     }
   };
 

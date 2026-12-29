@@ -6014,7 +6014,47 @@
 
 
 
-  window.openQuickClassSessionModal = function () {
+  window.openQuickClassSessionModal = function (opts = {}) {
+
+    const editSession = opts && opts.editSession ? opts.editSession : null;
+
+    window._qcsEditState = editSession ? {
+
+      batchId: String(editSession.batchId || ""),
+
+      coachId: String(editSession.coachId || ""),
+
+      date: String(editSession.date || ""),
+
+      homeworkId: editSession.homeworkId || null,
+
+      existingFiles: Array.isArray(editSession.files) ? editSession.files.slice() : [],
+
+      studentStatuses: {},
+
+      title: editSession.title || "",
+
+      cw: editSession.cw || "",
+
+      dueDate: editSession.dueDate || editSession.date || "",
+
+      classLink: editSession.classLink || "",
+
+      refLinks: Array.isArray(editSession.refLinks) ? editSession.refLinks.slice() : []
+
+    } : null;
+
+    if (window._qcsEditState) {
+
+      (editSession.records || []).forEach((r) => {
+
+        const sid = String(r.studentId || r.student_id || r.student || "");
+
+        if (sid) window._qcsEditState.studentStatuses[sid] = String(r.status || "").toLowerCase();
+
+      });
+
+    }
 
     const coachSel = $("qcs-coach");
 
@@ -6100,6 +6140,34 @@
 
         batches.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name || b.batchName || b.id)}</option>`).join("");
 
+      if (window._qcsEditState && window._qcsEditState.batchId) {
+
+        const editBatchId = window._qcsEditState.batchId;
+
+        if (!Array.from(batchSel.options).some((o) => String(o.value) === String(editBatchId))) {
+
+          const editBatch = (window.allBatches || []).find((b) => String(b.id) === String(editBatchId));
+
+          if (editBatch) {
+
+            const opt = document.createElement("option");
+
+            opt.value = String(editBatch.id);
+
+            opt.textContent = editBatch.name || editBatch.batchName || editBatch.id;
+
+            batchSel.appendChild(opt);
+
+          }
+
+        }
+
+        batchSel.value = editBatchId;
+
+      }
+
+      batchSel.disabled = !!window._qcsEditState;
+
     }
 
     ["qcs-classlink", "qcs-title", "qcs-notes", "qcs-due", "qcs-file", "qcs-session-date"].forEach((id) => {
@@ -6114,21 +6182,67 @@
 
     });
 
+    const qcsEdit = window._qcsEditState;
+
+    if ($("qcs-title")) $("qcs-title").value = qcsEdit ? (qcsEdit.title || "") : "";
+
+    if ($("qcs-notes")) $("qcs-notes").value = qcsEdit ? (qcsEdit.cw || "") : "";
+
+    if ($("qcs-classlink")) $("qcs-classlink").value = qcsEdit ? (qcsEdit.classLink || "") : "";
+
+    if ($("qcs-due")) $("qcs-due").value = qcsEdit ? (qcsEdit.dueDate || qcsEdit.date || "") : "";
+
     const sessionDateEl = $("qcs-session-date");
 
-    if (sessionDateEl) sessionDateEl.value = new Date().toISOString().split("T")[0];
+    if (sessionDateEl) {
+
+      sessionDateEl.value = qcsEdit ? (qcsEdit.date || new Date().toISOString().split("T")[0]) : new Date().toISOString().split("T")[0];
+
+      sessionDateEl.disabled = !!qcsEdit;
+
+    }
+
+    const qcsModalEl = $("quick-class-session-modal");
+
+    if (qcsModalEl) {
+
+      const qcsTitleEl = qcsModalEl.querySelector(".modal-title");
+
+      const qcsSubEl = qcsModalEl.querySelector(".modal-sub");
+
+      const qcsSubmitEl = qcsModalEl.querySelector(".modal-actions .btn-gold");
+
+      if (qcsTitleEl) qcsTitleEl.textContent = qcsEdit ? "✏️ Edit Class Session" : "📄 Upload Files / Class Session";
+
+      if (qcsSubEl) qcsSubEl.textContent = qcsEdit ? "Update this session's attendance and its linked homework in place." : "Upload class material & homework, then mark batch attendance in one step.";
+
+      if (qcsSubmitEl) qcsSubmitEl.textContent = qcsEdit ? "💾 Update Session" : " Submit";
+
+    }
 
     const container = $("qcs-reflinks-container");
 
     if (container) {
 
-      container.innerHTML = '<div class="qcs-reflink-row" style="display:flex;gap:8px;margin-bottom:8px;align-items:center;"><input type="url" id="qcs-reflink-0" class="input-field qcs-reflink-input" placeholder="https://lichess.org/study/…" style="flex:1;"><button type="button" class="btn btn-outline btn-sm qcs-reflink-remove" onclick="removeQcsRefLink(this)" style="display:none;">✕</button></div>';
+      if (qcsEdit && qcsEdit.refLinks && qcsEdit.refLinks.length) {
+
+        container.innerHTML = qcsEdit.refLinks.map((url, i) => `<div class="qcs-reflink-row" style="display:flex;gap:8px;margin-bottom:8px;align-items:center;"><input type="url" id="qcs-reflink-${i}" class="input-field qcs-reflink-input" value="${escapeHtml(url)}" placeholder="https://lichess.org/study/…" style="flex:1;"><button type="button" class="btn btn-outline btn-sm qcs-reflink-remove" onclick="removeQcsRefLink(this)"${qcsEdit.refLinks.length > 1 ? "" : ' style="display:none;"'}>✕</button></div>`).join("");
+
+      } else {
+
+        container.innerHTML = '<div class="qcs-reflink-row" style="display:flex;gap:8px;margin-bottom:8px;align-items:center;"><input type="url" id="qcs-reflink-0" class="input-field qcs-reflink-input" placeholder="https://lichess.org/study/…" style="flex:1;"><button type="button" class="btn btn-outline btn-sm qcs-reflink-remove" onclick="removeQcsRefLink(this)" style="display:none;">✕</button></div>';
+
+      }
 
     }
 
     const filePreview = $("qcs-file-preview");
 
-    if (filePreview) filePreview.textContent = "No files selected";
+    if (filePreview) filePreview.textContent = qcsEdit && qcsEdit.existingFiles && qcsEdit.existingFiles.length
+
+      ? `${qcsEdit.existingFiles.length} existing file(s) attached — choose new files to add them.`
+
+      : "No files selected";
 
     setupQcsFileDropzone();
 
@@ -6137,6 +6251,8 @@
     if (sl) sl.innerHTML = '<div class="empty-state" style="padding:14px">Select a batch to load students</div>';
 
     if (typeof openModal === "function") openModal("quick-class-session-modal");
+
+    if (qcsEdit) CK_QCS_loadStudents();
 
   };
 
@@ -6286,9 +6402,15 @@
 
           const nm = s.name || s.full_name || s.id;
 
+          const qcsEditState = window._qcsEditState;
+
+          const existingSt = qcsEditState && qcsEditState.studentStatuses ? qcsEditState.studentStatuses[String(s.id)] : undefined;
+
+          const isChecked = qcsEditState ? (existingSt === "present" || existingSt === "late" || existingSt === "excused") : true;
+
           return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;color:var(--ivory);">` +
 
-            `<input type="checkbox" class="qcs-att" value="${escapeHtml(s.id)}" data-name="${escapeHtml(nm)}" checked> ` +
+            `<input type="checkbox" class="qcs-att" value="${escapeHtml(s.id)}" data-name="${escapeHtml(nm)}"${isChecked ? " checked" : ""}> ` +
 
             `${escapeHtml(nm)} <span style="color:var(--ivory-dim);font-size:11px;">${escapeHtml(s.level || "")}</span></label>`;
 
@@ -6496,7 +6618,7 @@
 
     if (!presentBoxes.length) {
 
-      return toast("No students are marked as present. Homework cannot be assigned.", "warning");
+      return toast(window._qcsEditState ? "Mark at least one student as present to update this session." : "No students are marked as present. Homework cannot be assigned.", "warning");
 
     }
 
@@ -6516,27 +6638,81 @@
 
     const isPastSession = isCoach && sessionDateEl && sessionDateEl.value && sessionDateEl.value < today;
 
-    const records = boxes.map((b) => ({
+    const records = boxes.map((b) => {
 
-      student_id: b.value,
+      let attendanceStatus = b.checked ? "present" : "absent";
 
-      studentId: b.value,
+      if (window._qcsEditState && b.checked) {
 
-      student_name: b.dataset.name || "",
+        const prev = window._qcsEditState.studentStatuses ? window._qcsEditState.studentStatuses[String(b.value)] : "";
 
-      studentName: b.dataset.name || "",
+        if (prev === "late" || prev === "excused") attendanceStatus = prev;
 
-      status: b.checked ? "present" : "absent",
+      }
 
-      date: date,
+      return {
 
-      coach_id: coachId || null,
+        student_id: b.value,
 
-      coachId: coachId || null,
+        studentId: b.value,
 
-      notes: noteStr,
+        student_name: b.dataset.name || "",
 
-    }));
+        studentName: b.dataset.name || "",
+
+        status: attendanceStatus,
+
+        date: date,
+
+        coach_id: coachId || null,
+
+        coachId: coachId || null,
+
+        notes: noteStr,
+
+      };
+
+    });
+
+    // Edit-in-place flow (coach Attendance page -> Edit Attendance + Homework):
+
+    // updates the linked homework and upserts attendance for the same date.
+
+    if (window._qcsEditState) {
+
+      return await window.saveQuickClassSessionEdit({
+
+        editState: window._qcsEditState,
+
+        title: finalTitle,
+
+        cw,
+
+        link,
+
+        refLinksStr,
+
+        records,
+
+        boxes,
+
+        allPresent,
+
+        presentStudentIds,
+
+        batchId,
+
+        coachId,
+
+        date,
+
+        dueDate: (due && due.value ? due.value : date),
+
+        fileInput
+
+      });
+
+    }
 
 
 
@@ -6664,7 +6840,7 @@
 
     if (!presentBoxes.length) {
 
-      return toast("No students are marked as present. Homework cannot be assigned.", "warning");
+      return toast(window._qcsEditState ? "Mark at least one student as present to update this session." : "No students are marked as present. Homework cannot be assigned.", "warning");
 
     }
 
@@ -6837,6 +7013,268 @@
       if (typeof closeModals === "function") closeModals();
 
     }
+
+  };
+
+
+
+  // Edit an existing Quick Class Session in place: update the linked homework
+
+  // (title, notes, due date, files, present_student_ids) and upsert attendance
+
+  // for the same date, so no duplicate attendance/homework rows are created.
+
+  window.saveQuickClassSessionEdit = async function (ctx) {
+
+    const { editState, title, cw, link, refLinksStr, records, boxes, allPresent, presentStudentIds, batchId, coachId, date, dueDate, fileInput } = ctx || {};
+
+    if (!editState || !editState.date) return toast("Session details are missing. Please refresh and try again.", "error");
+
+    if (typeof window.updateHomeworkAssignmentFields !== "function") return toast("Homework service is unavailable. Please refresh and try again.", "error");
+
+
+
+    // 1) Files: keep existing attachments, append any newly chosen uploads.
+
+    const existingFiles = Array.isArray(editState.existingFiles) ? editState.existingFiles.slice() : [];
+
+    let newFileUrls = [];
+
+    const chosenFiles = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
+
+    if (chosenFiles.length) {
+
+      try {
+
+        const uploaded = await Promise.all(chosenFiles.map((f) => (typeof window.uploadHomeworkFile === "function" ? window.uploadHomeworkFile(f) : Promise.resolve(null))));
+
+        newFileUrls = uploaded.filter((u) => typeof u === "string" && u);
+
+        if (!newFileUrls.length) return toast("File upload failed. Please try again or remove the selected file.", "error");
+
+      } catch (e) {
+
+        console.warn("[QCS Edit] File upload error:", e);
+
+        return toast("File upload failed. Please try again or remove the selected file.", "error");
+
+      }
+
+    }
+
+    const finalFiles = [...existingFiles, ...newFileUrls].slice(0, 30);
+
+    const description = (cw || "") + (link ? "\nClass Link: " + link : "") + (refLinksStr || "");
+
+    const effectiveDueDate = dueDate || editState.date;
+
+    const presentForHw = allPresent ? [] : presentStudentIds;
+
+
+
+    let homeworkId = editState.homeworkId || null;
+
+    let hwUpdated = false;
+
+    if (homeworkId) {
+
+      const hwRes = await window.updateHomeworkAssignmentFields(homeworkId, {
+
+        title,
+
+        description,
+
+        due_date: effectiveDueDate,
+
+        attachment_urls: finalFiles,
+
+        questions_files: finalFiles,
+
+        present_student_ids: allPresent ? [] : presentStudentIds,
+
+        status: "active"
+
+      });
+
+      hwUpdated = !!(hwRes && hwRes.success);
+
+      if (!hwUpdated) return toast("Could not update the linked homework. Attendance was not changed.", "error");
+
+    } else {
+
+      const hwRes = await window.saveHomeworkAssignment({
+
+        title,
+
+        description,
+
+        batchId,
+
+        studentId: null,
+
+        coachId: coachId || null,
+
+        dueDate: effectiveDueDate,
+
+        targetType: "batch",
+
+        files: finalFiles,
+
+        requireFiles: false,
+
+        suppressUi: true,
+
+        presentStudentIds: presentForHw
+
+      });
+
+      if (!hwRes || hwRes.success !== true) return toast("Could not save the linked homework. Attendance was not changed.", "error");
+
+      homeworkId = (hwRes.assignment && hwRes.assignment.id) || null;
+
+      hwUpdated = true;
+
+    }
+
+
+
+    // 2) Upsert attendance for every student in the batch. POST /api/attendance
+
+    // updates existing (date, studentId) rows in place.
+
+    let saved = false;
+
+    try {
+
+      const res = await apiCall("/api/attendance", { method: "POST", body: JSON.stringify(records), silent: true });
+
+      if (res && res.ok) {
+
+        saved = true;
+
+      } else if (window.supabaseClient) {
+
+        const existingByStudent = new Map();
+
+        try {
+
+          const { data: existingRows } = await window.supabaseClient
+
+            .from("attendance")
+
+            .select('id, "studentId"')
+
+            .eq("date", date);
+
+          (existingRows || []).forEach((r) => existingByStudent.set(String(r.studentId), String(r.id)));
+
+        } catch (_e) {}
+
+        const nowIso = new Date().toISOString();
+
+        const attendancePayload = records.map((record) => {
+
+          const sid = String(record.student_id || record.studentId);
+
+          const newId = existingByStudent.get(sid) || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "att_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10));
+
+          return {
+
+            id: newId,
+
+            date: record.date,
+
+            status: record.status,
+
+            studentId: sid,
+
+            studentName: record.student_name || record.studentName || null,
+
+            coachId: record.coach_id || record.coachId || null,
+
+            markedAt: nowIso,
+
+            created_at: existingByStudent.get(sid) ? undefined : nowIso,
+
+            notes: record.notes || ""
+
+          };
+
+        });
+
+        const { error: attendanceError } = await window.supabaseClient.from("attendance").upsert(attendancePayload, { onConflict: "date,studentId" });
+
+        if (!attendanceError) saved = true;
+
+        else console.warn("[QCS Edit] attendance fallback failed:", attendanceError.message);
+
+      }
+
+    } catch (e) {
+
+      console.warn("[QCS Edit] attendance save error:", e);
+
+    }
+
+
+
+    window._qcsEditState = null;
+
+    if (!window.allAttendance) window.allAttendance = [];
+
+    records.forEach((r) => {
+
+      const sid = String(r.student_id || r.studentId);
+
+      const i = window.allAttendance.findIndex((a) => String(a.studentId || a.student_id) === sid && String(a.date || "").slice(0, 10) === String(r.date).slice(0, 10));
+
+      if (i !== -1) window.allAttendance[i] = { ...window.allAttendance[i], ...r };
+
+      else window.allAttendance.unshift({ ...r });
+
+    });
+
+    try { localStorage.setItem("ck_attendance_records", JSON.stringify(window.allAttendance)); } catch (_e) {}
+
+    if (typeof allAttendance !== "undefined") allAttendance = window.allAttendance;
+
+    if (typeof dataCache !== "undefined" && dataCache) {
+
+      dataCache.attendance = window.allAttendance;
+
+      dataCache.homework = window.allHomework || dataCache.homework;
+
+      dataCache.timestamp = Date.now();
+
+    }
+
+
+
+    const present = boxes.filter((b) => b.checked).length;
+
+    if (saved) {
+
+      toast(`✅ Session updated: attendance & homework saved (${present} present / ${boxes.length - present} absent).`, "success");
+
+    } else {
+
+      toast("Homework was updated, but attendance could not sync. Please retry saving the session.", "warning");
+
+    }
+
+    if (typeof window.renderAttendanceList === "function") window.renderAttendanceList();
+
+    if (typeof window.renderCoachAttendance === "function") window.renderCoachAttendance();
+
+    if (typeof window.loadHomeworkData === "function") await window.loadHomeworkData(true).catch(() => {});
+
+    if (typeof window.renderCoachAttendanceHomeworkCalendar === "function") window.renderCoachAttendanceHomeworkCalendar();
+
+    if (typeof window.renderCoachAttendanceSessions === "function") window.renderCoachAttendanceSessions();
+
+    if (typeof closeModals === "function") closeModals();
+
+    return saved;
 
   };
 
@@ -16697,6 +17135,8 @@ setTimeout(function () {
           const renderCoachAttendanceHomework = () => {
 
             if (window.renderCoachAttendanceHomeworkCalendar) window.renderCoachAttendanceHomeworkCalendar();
+
+            if (window.renderCoachAttendanceSessions) window.renderCoachAttendanceSessions();
 
             if (window.loadHomeworkSubmissions) window.loadHomeworkSubmissions(true);
 

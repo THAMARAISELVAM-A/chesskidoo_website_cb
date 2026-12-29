@@ -704,10 +704,14 @@ window.renderAttendanceCalendar = function(studentOrId, containerEl, year, month
     }
 
     let topicBadge = '';
-    if (notesParsed && notesParsed.topic && notesParsed.topic !== 'Chess Training') {
+    // Absent students only see their absence mark — never the session's
+    // classwork/homework badges.
+    if (status === 'absent') {
+      topicBadge = '';
+    } else if (notesParsed && notesParsed.topic && notesParsed.topic !== 'Chess Training') {
       topicBadge = `<div style="font-size:10px;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;" title="${window.escapeHtml ? window.escapeHtml(notesParsed.topic) : notesParsed.topic}">📚 ${window.escapeHtml ? window.escapeHtml(notesParsed.topic) : notesParsed.topic}</div>`;
     }
-    if (hwOnDate.length > 0) {
+    if (status !== 'absent' && hwOnDate.length > 0) {
       topicBadge += `<div style="font-size:10px;color:var(--emerald);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;" title="${hwOnDate.map(h => h.title).join(', ')}">📝 HW: ${window.escapeHtml ? window.escapeHtml(hwOnDate[0].title) : hwOnDate[0].title}</div>`;
     }
 
@@ -797,6 +801,8 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
 
   const parsed = att ? window.parseAttendanceNotes(att.notes || att.note || '') : null;
   let status = att ? att.status : 'No record';
+  // Absent students must not see the session's uploaded/assigned homework.
+  const visibleHw = String(status || '').toLowerCase() === 'absent' ? [] : hw;
 
   if (!att) {
     const dayOfWeek = new Date(dateStr).getDay();
@@ -865,10 +871,10 @@ window.openAttendanceDayDetail = function(studentId, dateStr) {
           <div style="font-size:13px;color:var(--ivory);">${(parsed && parsed.duration) ? parsed.duration : 'One Hour'} &bull; ${(parsed && parsed.subject) ? parsed.subject : 'Chess (Core)'}</div>
         </div>
 
-        ${hw.length > 0 ? `
+        ${visibleHw.length > 0 ? `
           <div style="margin-bottom:14px;padding:12px;border-radius:8px;background:rgba(232,168,48,0.08);border:1px solid var(--gold);">
             <div style="font-size:12px;color:var(--gold);font-weight:700;margin-bottom:4px;">📝 Homework Assigned</div>
-            ${hw.map(h => `<div style="font-size:13px;color:var(--ivory);margin-bottom:4px;">&bull; <strong>${window.escapeHtml(h.title)}</strong>: ${window.escapeHtml(h.description || '')}</div>`).join('')}
+            ${visibleHw.map(h => `<div style="font-size:13px;color:var(--ivory);margin-bottom:4px;">&bull; <strong>${window.escapeHtml(h.title)}</strong>: ${window.escapeHtml(h.description || '')}</div>`).join('')}
           </div>
         ` : ''}
 
@@ -984,7 +990,8 @@ window.renderSessionSheet = function(studentId, containerEl, filterMonth) {
           // Check if there is explicit homework on this date
           const dStr = record.date ? record.date.slice(0, 10) : '';
           const hwOnDate = myHomework.filter(h => (h.due_date || h.created_at || '').slice(0, 10) === dStr);
-        const hwNotesDisplay = parsed.hw || (hwOnDate.length > 0 ? hwOnDate.map(h => h.title).join('; ') : '—');
+        const isAbsentRow = status === 'absent';
+        const hwNotesDisplay = isAbsentRow ? '—' : (parsed.hw || (hwOnDate.length > 0 ? hwOnDate.map(h => h.title).join('; ') : '—'));
         const cwNotesDisplay = parsed.cw || parsed.topic || '—';
         const generalNotesDisplay = parsed.general || '—';
 

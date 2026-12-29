@@ -169,8 +169,32 @@
 
   function isStudentEligibleForHomework(assignment, studentId) {
     if (!assignment || !studentId) return false;
-    // Homework assigned to a student or batch must ALWAYS be visible to them
-    // so students can complete and submit their work without being blocked by attendance logs.
+    const sid = String(studentId);
+    // Quick Class Session homework carries present_student_ids. When the coach
+    // marks a student absent for that session, the uploaded homework must not
+    // be shown to that student (only their absence in attendance is shown).
+    let present = assignment.present_student_ids;
+    if (typeof present === 'string') {
+      try { present = JSON.parse(present); } catch (_) { present = null; }
+    }
+    if (Array.isArray(present) && present.length) {
+      return present.some((id) => String(id) === sid);
+    }
+    // Fallback for older session homework saved before present_student_ids was
+    // persisted reliably: hide it when attendance marks this student absent on
+    // the assignment's session/due date.
+    const due = assignment.due_date ? String(assignment.due_date).slice(0, 10) : '';
+    if (due) {
+      const attList = window.allAttendance || [];
+      const absentOnDate = attList.some((a) => {
+        if (!a) return false;
+        const aid = String(a.studentId || a.student_id || '');
+        const adate = String(a.date || '').slice(0, 10);
+        const astatus = String(a.status || '').toLowerCase();
+        return aid === sid && adate === due && astatus === 'absent';
+      });
+      if (absentOnDate) return false;
+    }
     return true;
   }
 
@@ -938,14 +962,17 @@ let homeworkSubmissionCache = [];
     };
 
     let saved = false;
+    let savedRecord = null;
 
     // Route 1: direct Supabase client insertion.
     // The base schema (migration 006) guarantees {id, target_type, title,
     // description, due_date, student_id, batch_id, questions_files,
     // attachment_urls, status, created_at, updated_at}. coach_id / created_by /
-    // present_student_ids only exist after migration 010, so insert the
-    // guaranteed columns first and layer the rest on top — a save can never
-    // fail with "column not found" just because the migration hasn't run yet.
+    // present_student_ids only exist after migration 010. Insert the full row
+    // first so attendance-based visibility (present_student_ids) is stored
+    // atomically; if the schema rejects an optional column, retry with the
+    // base columns and await the authoring-column update instead of firing it
+    // off unawaited.
     if (window.supabaseClient) {
       const baseRow = {
         id: payload.id,
@@ -961,31 +988,44 @@ let homeworkSubmissionCache = [];
         created_at: payload.created_at,
         updated_at: payload.updated_at
       };
+      const authoring = {
+        coach_id: payload.coach_id,
+        created_by: payload.created_by,
+        present_student_ids: payload.present_student_ids
+      };
       try {
-        const { data, error } = await window.supabaseClient
+        let { data, error } = await window.supabaseClient
           .from('homework_assignments')
-          .insert(baseRow)
+          .insert({ ...baseRow, ...authoring })
           .select()
           .single();
 
+        if (error) {
+          // Retry without optional authoring columns (older schema).
+          const retry = await window.supabaseClient
+            .from('homework_assignments')
+            .insert(baseRow)
+            .select()
+            .single();
+          if (!retry.error && retry.data) {
+            data = retry.data;
+            error = null;
+            const upd = await window.supabaseClient
+              .from('homework_assignments')
+              .update(authoring)
+              .eq('id', payload.id)
+              .select()
+              .maybeSingle();
+            if (upd && upd.error) console.warn('[Homework] authoring-column update skipped:', upd.error.message);
+            else if (upd && upd.data) data = upd.data;
+          } else if (retry.error) {
+            error = retry.error;
+          }
+        }
+
         if (!error && data) {
           saved = true;
-          // Best-effort authoring columns (used for coach filtering and the
-          // "Assigned to" lists; harmless no-op if migration 010 is pending).
-          window.supabaseClient
-            .from('homework_assignments')
-            .update({
-              coach_id: payload.coach_id,
-              created_by: payload.created_by,
-              present_student_ids: payload.present_student_ids
-            })
-            .eq('id', payload.id)
-            .then(
-              (r) => {
-                if (r && r.error) console.warn('[Homework] authoring-column update skipped:', r.error.message);
-              },
-              () => {}
-            );
+          savedRecord = data;
         } else if (error) {
           // Try legacy fallback table 'homework'
           const { error: altErr } = await window.supabaseClient
@@ -1018,20 +1058,22 @@ let homeworkSubmissionCache = [];
       return { success: false, error: 'Failed to save homework assignment' };
     }
 
+    const record = savedRecord ? { ...payload, ...savedRecord } : payload;
+
     // Update local storage persistence
     try {
       const stored = JSON.parse(localStorage.getItem('ck_homework_assignments') || '[]');
-      const fIdx = stored.findIndex(h => String(h.id) === String(payload.id));
-      if (fIdx !== -1) stored[fIdx] = payload;
-      else stored.unshift(payload);
+      const fIdx = stored.findIndex(h => String(h.id) === String(record.id));
+      if (fIdx !== -1) stored[fIdx] = record;
+      else stored.unshift(record);
       localStorage.setItem('ck_homework_assignments', JSON.stringify(stored));
     } catch (e) {}
 
     // Update memory state & UI
     if (!window.allHomework) window.allHomework = [];
-    const idx = window.allHomework.findIndex(h => String(h.id) === String(payload.id));
-    if (idx !== -1) window.allHomework[idx] = payload;
-    else window.allHomework.unshift(payload);
+    const idx = window.allHomework.findIndex(h => String(h.id) === String(record.id));
+    if (idx !== -1) window.allHomework[idx] = record;
+    else window.allHomework.unshift(record);
 
     const targetLabel = targetType === 'student'
       ? `Student: ${(window.allStudents || []).find(s => String(s.id) === String(studentId))?.name || 'Student #' + studentId}`
@@ -1053,8 +1095,107 @@ let homeworkSubmissionCache = [];
       else if (window.loadAllData) await window.loadAllData(true).catch(() => {});
       refreshHomeworkViews();
     }
-    return { success: true, assignment: payload };
+    return { success: true, assignment: record };
   }
+
+  // Update an existing homework assignment in place (including the
+  // attendance-linked present_student_ids list). Used by the coach "Edit
+  // Attendance and Homework" session editor so homework and attendance stay
+  // in sync without creating duplicate assignment rows.
+  async function updateHomeworkAssignmentFields(id, fields = {}) {
+    if (!id) return { success: false, error: 'Assignment id is required' };
+    const hw = (window.allHomework || []).find(h => String(h.id) === String(id)) || {};
+    const updatedAt = new Date().toISOString();
+    const patch = {};
+    const allowed = ['title', 'description', 'due_date', 'attachment_urls', 'questions_files', 'present_student_ids', 'status', 'coach_id', 'created_by', 'max_marks'];
+    allowed.forEach((key) => {
+      if (fields[key] !== undefined) patch[key] = fields[key];
+    });
+    patch.updated_at = updatedAt;
+    if (patch.present_student_ids && Array.isArray(patch.present_student_ids) && patch.present_student_ids.length === 0) {
+      patch.present_student_ids = null;
+    }
+
+    let updated = false;
+    let serverData = null;
+
+    // Route 1: Edge API PATCH (validates present_student_ids etc.)
+    try {
+      const res = await window.apiCall(`/api/homework?id=${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+        silent: true
+      });
+      if (res && res.ok) {
+        const body = await res.json().catch(() => null);
+        if (body && body.data) serverData = body.data;
+        updated = true;
+      } else if (res) {
+        let msg = `Update failed with status ${res.status}`;
+        try { const errBody = await res.json(); if (errBody && errBody.error) msg = errBody.error; } catch (_e) {}
+        console.warn('[Homework] PATCH rejected:', msg);
+      }
+    } catch (apiErr) {
+      console.warn('[Homework] apiCall PATCH error:', apiErr);
+    }
+
+    // Route 2: Direct Supabase update fallback
+    if (!updated && window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+      try {
+        let { data, error } = await window.supabaseClient
+          .from('homework_assignments')
+          .update(patch)
+          .eq('id', id)
+          .select()
+          .maybeSingle();
+        if (error && patch.present_student_ids !== undefined) {
+          // Older schema without present_student_ids: retry without it.
+          const retryPatch = { ...patch };
+          delete retryPatch.present_student_ids;
+          const retry = await window.supabaseClient
+            .from('homework_assignments')
+            .update(retryPatch)
+            .eq('id', id)
+            .select()
+            .maybeSingle();
+          data = retry.data;
+          error = retry.error;
+        }
+        if (!error) {
+          updated = true;
+          if (data) serverData = data;
+        }
+      } catch (e) {
+        console.warn('[Homework] Direct Supabase update error:', e);
+      }
+    }
+
+    const updatedPayload = { ...hw, ...patch, ...(serverData || {}) };
+    if (updated) {
+      try {
+        const stored = JSON.parse(localStorage.getItem('ck_homework_assignments') || '[]');
+        const fIdx = stored.findIndex(h => String(h.id) === String(id));
+        if (fIdx !== -1) stored[fIdx] = updatedPayload;
+        else stored.unshift(updatedPayload);
+        localStorage.setItem('ck_homework_assignments', JSON.stringify(stored));
+      } catch (e) {}
+
+      if (!window.allHomework) window.allHomework = [];
+      const idx = window.allHomework.findIndex(h => String(h.id) === String(id));
+      if (idx !== -1) window.allHomework[idx] = updatedPayload;
+      else window.allHomework.unshift(updatedPayload);
+
+      if (typeof dataCache !== 'undefined' && dataCache) {
+        const cacheIdx = (dataCache.homework || []).findIndex(h => String(h.id) === String(id));
+        if (cacheIdx !== -1) dataCache.homework[cacheIdx] = updatedPayload;
+        dataCache.timestamp = Date.now();
+      }
+      refreshHomeworkViews();
+    }
+
+    return { success: updated, assignment: updatedPayload };
+  }
+  window.updateHomeworkAssignmentFields = updateHomeworkAssignmentFields;
 
   async function updateHomeworkStatus(id, status) {
     try {
@@ -1080,6 +1221,8 @@ let homeworkSubmissionCache = [];
     if (window.renderChildHomework) window.renderChildHomework();
     if (window.renderCoachHomework) window.renderCoachHomework();
     if (window.renderCoachAssignments) window.renderCoachAssignments(window.coachAssignPage || 1);
+    if (window.renderCoachAttendanceHomeworkCalendar) window.renderCoachAttendanceHomeworkCalendar();
+    if (window.renderCoachAttendanceSessions) window.renderCoachAttendanceSessions();
   }
 
   async function applyBulkHomeworkStatus() {
@@ -2324,6 +2467,22 @@ let homeworkSubmissionCache = [];
         return isStudentEligibleForHomework(assignment, student.id);
       }));
       if (!items.length) {
+        // If the student is marked absent today, show attendance-only message
+        // instead of a generic "no homework" empty state.
+        const sid = String(student.id);
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const attList = window.allAttendance || [];
+        const absentToday = attList.some((a) => {
+          if (!a) return false;
+          const aid = String(a.studentId || a.student_id || '');
+          const adate = String(a.date || '').slice(0, 10);
+          const astatus = String(a.status || '').toLowerCase();
+          return aid === sid && adate === todayStr && astatus === 'absent';
+        });
+        if (absentToday) {
+          list.innerHTML = '<div class="empty-state"><span class="empty-icon">❌</span><p>Attendance marked absent — homework not shown for today.</p></div>';
+          return;
+        }
         list.innerHTML = '<div class="empty-state"><span class="empty-icon">📝</span><p>No homework assigned right now.</p></div>';
         return;
       }
@@ -2433,6 +2592,7 @@ let homeworkSubmissionCache = [];
   window.updatePastHomeworkHistory = updatePastHomeworkHistory;
   window.filterPastHomeworkList = filterPastHomeworkList;
   window.saveHomeworkAssignment = saveHomeworkAssignment;
+  window.uploadHomeworkFile = uploadHomeworkFile;
   window.updateHomeworkStatus = updateHomeworkStatus;
   window.applyBulkHomeworkStatus = applyBulkHomeworkStatus;
   window.selectFilteredHomework = selectFilteredHomework;
