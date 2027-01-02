@@ -277,7 +277,7 @@ Deno.serve(async (req) => {
        
         let query = supabase
           .from('students_decrypted')  // Use decrypted view to automatically decrypt PII
-          .select('*', { count: 'exact' })
+          .select('*', { count: 'planned' })
           .order('created_at', { ascending: false })
           .range(offset, offset + limit - 1)
        
@@ -296,13 +296,13 @@ Deno.serve(async (req) => {
        
        let { data: students, error, count } = await query
        
-       if (error) {
-         console.warn('Decrypted view query failed, falling back to raw students table:', error.message)
-         let fallbackQuery = supabase
-           .from('students')
-           .select('*', { count: 'exact' })
-           .order('created_at', { ascending: false })
-           .range(offset, offset + limit - 1)
+if (error) {
+          console.warn('Decrypted view query failed, falling back to raw students table:', error.message)
+          let fallbackQuery = supabase
+            .from('students')
+            .select('*', { count: 'planned' })
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1)
          
          if (search) {
            fallbackQuery = fallbackQuery.or(`name.ilike.%${search}%,email.ilike.%${search}%,parent_phone.ilike.%${search}%`)

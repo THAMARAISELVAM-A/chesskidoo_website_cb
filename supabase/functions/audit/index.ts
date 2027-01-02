@@ -248,7 +248,7 @@ Deno.serve(async (req) => {
       // ── Generic / fallback path (PostgREST) ──
       let query = supabase
         .from('audit')
-        .select(AUDIT_COLUMNS, { count: 'exact' });
+        .select(AUDIT_COLUMNS, { count: 'planned' });
 
       if (types.length > 0) {
         const conditions = new Set<string>();
@@ -320,7 +320,7 @@ Deno.serve(async (req) => {
       const countTracker = async (start?: string, end?: string) => {
         let q = supabase
           .from('audit')
-          .select('id', { count: 'exact', head: true })
+          .select('id', { count: 'planned', head: true })
           .in('table_name', TRACKER_TABLES);
         if (start) q = q.gte('timestamp', start);
         if (end) q = q.lt('timestamp', end);
